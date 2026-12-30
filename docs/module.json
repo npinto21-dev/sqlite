@@ -1,0 +1,376 @@
+{
+  "schema": 1,
+  "module": {
+    "name": "sqlite",
+    "version": "0.1",
+    "imports": [
+      "p21.db",
+      "p21.meta",
+      "p21.json",
+      "p21.bytes",
+      "p21.str"
+    ],
+    "interface": "8510e16284fc16ab"
+  },
+  "topics": [
+    {
+      "id": "index",
+      "title": "Getting started",
+      "order": 1,
+      "sections": [
+        {
+          "title": "",
+          "body": "`sqlite` opens SQLite databases. Values, results and table descriptions come from\n`p21.db`, in the standard library, and are the same for every database package.\n\nAdd the import, then run `p21c mod tidy .` to download the package and pin its\nversion in `p21.lock`. SQLite itself is the library of the system: included in macOS;\nin Debian, `libsqlite3-dev` to build and `libsqlite3-0` to run.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc main() {\n    conn := sqlite.Open(\"shop.db\")\n    conn.Exec(\"CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, name TEXT)\", [])\n    conn.Exec(\"INSERT INTO items (name) VALUES (?)\", [db.Text(\"pen\")])\n    for (row in conn.Query(\"SELECT id, name FROM items\", []).Rows) { @\"%1 %2\", row[0].Int(), row[1].Str() }\n    conn.Close()\n}\n```\n\nErrors have the kind `db` and the message of SQLite.\n\nEvery call blocks the whole program until SQLite answers. That suits tools, tests and\nlocal data; a service with many simultaneous requests is better served by a database\nserver.",
+          "symbols": []
+        },
+        {
+          "title": "Code that works with any database",
+          "body": "`sqlite.Conn` satisfies the interface `db.Conn`. A function that receives `db.Conn`\ndoes not depend on this package. The SQL still has to suit both databases: SQLite\nwrites parameters as `?`, PostgreSQL as `$1`.\n\n```p21\nuse p21.db\n\nfunc count(c: db.Conn) : int { return c.Query(\"SELECT count(*) FROM items\", []).Rows[0][0].Int() }\n```",
+          "symbols": []
+        }
+      ]
+    },
+    {
+      "id": "connection",
+      "title": "Connection",
+      "order": 2,
+      "sections": [
+        {
+          "title": "Open",
+          "body": "Opens a database and creates the file when it does not exist.\n\n- `file` — the path, or `:memory:` for a temporary database that disappears on `Close`.\n\n```p21\ntemporary := sqlite.Open(\":memory:\")\ntemporary.Close()\n```",
+          "symbols": [
+            "Open"
+          ]
+        },
+        {
+          "title": "Conn",
+          "body": "An open database.",
+          "symbols": []
+        },
+        {
+          "title": "Conn.Query",
+          "body": "Runs a statement and returns every row.\n\n- `sql` — the statement, with `?` in the place of each value.\n- `args` — the values, in order. They are never joined to the SQL, which prevents injection.\n\n```p21\nfound := conn.Query(\"SELECT name FROM users WHERE id = ?\", [db.Int(1)])\nif (len(found.Rows) > 0) { @found.Get(0, \"name\").Str() }\n```",
+          "symbols": [
+            "Conn.Query"
+          ]
+        },
+        {
+          "title": "Conn.Exec",
+          "body": "Runs a statement and returns the number of rows changed.\n\n- `sql` — the statement, with `?` in the place of each value.\n- `args` — the values, in order.\n\n```p21\nchanged := conn.Exec(\"UPDATE users SET name = ? WHERE id = ?\", [db.Text(\"Ana\"), db.Int(1)])\n```",
+          "symbols": [
+            "Conn.Exec"
+          ]
+        },
+        {
+          "title": "Conn.LastInsertId",
+          "body": "The identifier of the last row inserted.",
+          "symbols": [
+            "Conn.LastInsertId"
+          ]
+        },
+        {
+          "title": "Conn.Begin, Conn.Commit, Conn.Rollback",
+          "body": "Start, keep and undo a transaction. A connection has one transaction at a time.\n\n```p21\nconn.Begin()\n_, err := conn.Exec(\"DELETE FROM users\", [])\nif (err != null) {\n    conn.Rollback()\n    error(err)\n}\nconn.Commit()\n```",
+          "symbols": [
+            "Conn.Begin",
+            "Conn.Commit",
+            "Conn.Rollback"
+          ]
+        },
+        {
+          "title": "Conn.Close",
+          "body": "Closes the database.",
+          "symbols": [
+            "Conn.Close"
+          ]
+        },
+        {
+          "title": "Version",
+          "body": "The version of SQLite in use.",
+          "symbols": [
+            "Version"
+          ]
+        },
+        {
+          "title": "Conn.Prepare",
+          "body": "Analyses a statement once, to run it many times.\n\n- `sql` — the statement, with `?` in the place of each value.\n\n```p21\ninsert := conn.Prepare(\"INSERT INTO users (name) VALUES (?)\")\nfor (name in [\"Ana\", \"Rui\"]) { insert.Exec([db.Text(name)]) }\ninsert.Close()\n```",
+          "symbols": [
+            "Conn.Prepare"
+          ]
+        },
+        {
+          "title": "Stmt",
+          "body": "A prepared statement. Close it before the connection.",
+          "symbols": []
+        },
+        {
+          "title": "Stmt.Query",
+          "body": "Runs the statement and returns every row.\n\n- `args` — the values, in order.",
+          "symbols": [
+            "Stmt.Query"
+          ]
+        },
+        {
+          "title": "Stmt.Exec",
+          "body": "Runs the statement and returns the number of rows changed.\n\n- `args` — the values, in order.",
+          "symbols": [
+            "Stmt.Exec"
+          ]
+        },
+        {
+          "title": "Stmt.Close",
+          "body": "Releases the statement.",
+          "symbols": [
+            "Stmt.Close"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tables",
+      "title": "Tables from a type",
+      "order": 3,
+      "sections": [
+        {
+          "title": "",
+          "body": "`db.TableOf(metaof(T))` describes a table from the annotations of a type, and the\nfunctions below use that description. A decimal is stored as text, so SQL compares it\nas text. There are no migrations and no keys with several columns.\n\n```p21\nuse p21.db\nuse p21.json\nuse p21@npinto21-dev/sqlite@v0\n\ntype User @db.table(\"users\") {\n    Id: int @db.primary\n    Name: string @require\n    Email: string @db.unique\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    users := db.TableOf(metaof(User))\n    conn.Create(users)\n    id := conn.Insert(users, User{ Name: \"Ana\", Email: \"ana@example.com\" }.toObject())\n    ana := fromObject(User, conn.Find(users, db.Int(id)))\n    @ana.Name\n    conn.Close()\n}\n```",
+          "symbols": []
+        },
+        {
+          "title": "CreateSql",
+          "body": "The `CREATE TABLE` statement for a table.\n\n- `t` — the table.",
+          "symbols": [
+            "CreateSql"
+          ]
+        },
+        {
+          "title": "Conn.Create",
+          "body": "Creates the table when it does not exist. It never changes an existing table.\n\n- `t` — the table.",
+          "symbols": [
+            "Conn.Create"
+          ]
+        },
+        {
+          "title": "Conn.Insert",
+          "body": "Inserts a row and returns its identifier.\n\n- `t` — the table.\n- `v` — the object, from `toObject()` without a naming strategy. An integer primary key of 0 is chosen by SQLite.",
+          "symbols": [
+            "Conn.Insert"
+          ]
+        },
+        {
+          "title": "Conn.Update",
+          "body": "Updates the row with the primary key of the object. Returns 1, or 0 when there is none.\n\n- `t` — the table.\n- `v` — the object, from `toObject()` without a naming strategy.",
+          "symbols": [
+            "Conn.Update"
+          ]
+        },
+        {
+          "title": "Conn.Delete",
+          "body": "Deletes the row with this primary key. Returns 1, or 0 when there is none.\n\n- `t` — the table.\n- `id` — the primary key.",
+          "symbols": [
+            "Conn.Delete"
+          ]
+        },
+        {
+          "title": "Conn.Find",
+          "body": "The row with this primary key, or a JSON null when there is none.\n\n- `t` — the table.\n- `id` — the primary key.\n\n```p21\nfound := conn.Find(users, db.Int(7))\nif (found.IsNull()) { error(\"no such user\", \"notfound\") }\nuser := fromObject(User, found)\n```",
+          "symbols": [
+            "Conn.Find"
+          ]
+        },
+        {
+          "title": "Conn.Select",
+          "body": "The rows as a JSON array, for `fromObject(T[], ...)`.\n\n- `t` — the table.\n- `rest` — the SQL after the table name, such as `WHERE name = ? ORDER BY id`, or an empty text. Never put values in it.\n- `args` — the values, in order.\n\n```p21\nall := fromObject(User[], conn.Select(users, \"WHERE name LIKE ? ORDER BY id\", [db.Text(\"A%\")]))\n```",
+          "symbols": [
+            "Conn.Select"
+          ]
+        }
+      ]
+    }
+  ],
+  "symbols": [
+    {
+      "name": "Open",
+      "kind": "function",
+      "signature": "func Open(file: string) : Conn",
+      "members": [
+        "file"
+      ],
+      "topic": "connection"
+    },
+    {
+      "name": "Version",
+      "kind": "function",
+      "signature": "func Version() : string",
+      "members": [],
+      "topic": "connection"
+    },
+    {
+      "name": "CreateSql",
+      "kind": "function",
+      "signature": "func CreateSql(t: db.Table) : string",
+      "members": [
+        "t"
+      ],
+      "topic": "tables"
+    },
+    {
+      "name": "Conn.Close",
+      "kind": "method",
+      "signature": "func (Conn) Close()",
+      "members": [],
+      "topic": "connection"
+    },
+    {
+      "name": "Conn.Query",
+      "kind": "method",
+      "signature": "func (Conn) Query(sql: string, args: db.Value[]) : db.Result",
+      "members": [
+        "sql",
+        "args"
+      ],
+      "topic": "connection"
+    },
+    {
+      "name": "Conn.Exec",
+      "kind": "method",
+      "signature": "func (Conn) Exec(sql: string, args: db.Value[]) : int",
+      "members": [
+        "sql",
+        "args"
+      ],
+      "topic": "connection"
+    },
+    {
+      "name": "Conn.LastInsertId",
+      "kind": "method",
+      "signature": "func (Conn) LastInsertId() : int",
+      "members": [],
+      "topic": "connection"
+    },
+    {
+      "name": "Conn.Begin",
+      "kind": "method",
+      "signature": "func (Conn) Begin()",
+      "members": [],
+      "topic": "connection"
+    },
+    {
+      "name": "Conn.Commit",
+      "kind": "method",
+      "signature": "func (Conn) Commit()",
+      "members": [],
+      "topic": "connection"
+    },
+    {
+      "name": "Conn.Rollback",
+      "kind": "method",
+      "signature": "func (Conn) Rollback()",
+      "members": [],
+      "topic": "connection"
+    },
+    {
+      "name": "Conn.Prepare",
+      "kind": "method",
+      "signature": "func (Conn) Prepare(sql: string) : Stmt",
+      "members": [
+        "sql"
+      ],
+      "topic": "connection"
+    },
+    {
+      "name": "Stmt.Query",
+      "kind": "method",
+      "signature": "func (Stmt) Query(args: db.Value[]) : db.Result",
+      "members": [
+        "args"
+      ],
+      "topic": "connection"
+    },
+    {
+      "name": "Stmt.Exec",
+      "kind": "method",
+      "signature": "func (Stmt) Exec(args: db.Value[]) : int",
+      "members": [
+        "args"
+      ],
+      "topic": "connection"
+    },
+    {
+      "name": "Stmt.Close",
+      "kind": "method",
+      "signature": "func (Stmt) Close()",
+      "members": [],
+      "topic": "connection"
+    },
+    {
+      "name": "Conn.Create",
+      "kind": "method",
+      "signature": "func (Conn) Create(t: db.Table)",
+      "members": [
+        "t"
+      ],
+      "topic": "tables"
+    },
+    {
+      "name": "Conn.Insert",
+      "kind": "method",
+      "signature": "func (Conn) Insert(t: db.Table, v: json.Value) : int",
+      "members": [
+        "t",
+        "v"
+      ],
+      "topic": "tables"
+    },
+    {
+      "name": "Conn.Update",
+      "kind": "method",
+      "signature": "func (Conn) Update(t: db.Table, v: json.Value) : int",
+      "members": [
+        "t",
+        "v"
+      ],
+      "topic": "tables"
+    },
+    {
+      "name": "Conn.Delete",
+      "kind": "method",
+      "signature": "func (Conn) Delete(t: db.Table, id: db.Value) : int",
+      "members": [
+        "t",
+        "id"
+      ],
+      "topic": "tables"
+    },
+    {
+      "name": "Conn.Select",
+      "kind": "method",
+      "signature": "func (Conn) Select(t: db.Table, rest: string, args: db.Value[]) : json.Value",
+      "members": [
+        "t",
+        "rest",
+        "args"
+      ],
+      "topic": "tables"
+    },
+    {
+      "name": "Conn.Find",
+      "kind": "method",
+      "signature": "func (Conn) Find(t: db.Table, id: db.Value) : json.Value",
+      "members": [
+        "t",
+        "id"
+      ],
+      "topic": "tables"
+    }
+  ],
+  "settings": [],
+  "changes": [
+    {
+      "version": "0.1",
+      "items": [
+        "First version as a separate package. It was `p21.db` in the standard library."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+package sqlite@0.1
+
+use p21.db
+use p21.str
+use p21.json
+
+func sql_type(t: string) : string {
+    if (db.IsInt(t) or t == "bool") { return "INTEGER" }
+    if (t == "f64" or t == "f32") { return "REAL" }
+    return "TEXT"
+}
+
+func CreateSql(t: db.Table) : string {
+    parts : string[] = []
+    for (c in t.Columns) {
+        p := db.QuoteIdent(c.Name) + " " + sql_type(c.Type)
+        if (c.Primary) { p += " PRIMARY KEY" }
+        if (c.Unique and not c.Primary) { p += " UNIQUE" }
+        if (c.Required or (c.Primary and not db.IsInt(c.Type))) { p += " NOT NULL" }
+        parts.push(p)
+    }
+    return "CREATE TABLE IF NOT EXISTS " + db.QuoteIdent(t.Name) + " (" + str.Join(parts, ", ") + ")"
+}
+
+func columns(t: db.Table) : string {
+    names : string[] = []
+    for (c in t.Columns) { names.push(db.QuoteIdent(c.Name)) }
+    return str.Join(names, ", ")
+}
+
+func (c: Conn) Create(t: db.Table) {
+    _, err := c.Exec(CreateSql(t), [])
+    if (err != null) { error(err) }
+}
+
+func (c: Conn) Insert(t: db.Table, v: json.Value) : int {
+    names : string[] = []
+    marks : string[] = []
+    args : db.Value[] = []
+    for (col in t.Columns) {
+        x, verr := t.Encode(col, v)
+        if (verr != null) { error(verr) }
+        if (col.Primary and db.IsInt(col.Type) and x.I == 0) { continue }
+        names.push(db.QuoteIdent(col.Name))
+        marks.push("?")
+        args.push(x)
+    }
+    sql := "INSERT INTO " + db.QuoteIdent(t.Name) + " (" + str.Join(names, ", ") + ") VALUES (" + str.Join(marks, ", ") + ")"
+    if (len(names) == 0) { sql = "INSERT INTO " + db.QuoteIdent(t.Name) + " DEFAULT VALUES" }
+    _, err := c.Exec(sql, args)
+    if (err != null) { error(err) }
+    return c.LastInsertId()
+}
+
+func (c: Conn) Update(t: db.Table, v: json.Value) : int {
+    k, kerr := t.PrimaryKey()
+    if (kerr != null) { error(kerr) }
+    sets : string[] = []
+    args : db.Value[] = []
+    for (i, col in t.Columns) {
+        if (i == k) { continue }
+        x, verr := t.Encode(col, v)
+        if (verr != null) { error(verr) }
+        sets.push(db.QuoteIdent(col.Name) + " = ?")
+        args.push(x)
+    }
+    if (len(sets) == 0) { return 0 }
+    id, ierr := t.Encode(t.Columns[k], v)
+    if (ierr != null) { error(ierr) }
+    args.push(id)
+    n, err := c.Exec("UPDATE " + db.QuoteIdent(t.Name) + " SET " + str.Join(sets, ", ") + " WHERE " + db.QuoteIdent(t.Columns[k].Name) + " = ?", args)
+    if (err != null) { error(err) }
+    return n
+}
+
+func (c: Conn) Delete(t: db.Table, id: db.Value) : int {
+    k, kerr := t.PrimaryKey()
+    if (kerr != null) { error(kerr) }
+    n, err := c.Exec("DELETE FROM " + db.QuoteIdent(t.Name) + " WHERE " + db.QuoteIdent(t.Columns[k].Name) + " = ?", [id])
+    if (err != null) { error(err) }
+    return n
+}
+
+func (c: Conn) Select(t: db.Table, rest: string, args: db.Value[]) : json.Value {
+    r, err := c.Query("SELECT " + columns(t) + " FROM " + db.QuoteIdent(t.Name) + " " + rest, args)
+    if (err != null) { error(err) }
+    out := json.Array()
+    for (row in r.Rows) {
+        o, oerr := t.Decode(row)
+        if (oerr != null) { error(oerr) }
+        out.Push(o)
+    }
+    return out
+}
+
+func (c: Conn) Find(t: db.Table, id: db.Value) : json.Value {
+    k, kerr := t.PrimaryKey()
+    if (kerr != null) { error(kerr) }
+    rows, err := c.Select(t, "WHERE " + db.QuoteIdent(t.Columns[k].Name) + " = ?", [id])
+    if (err != null) { error(err) }
+    return rows.At(0)
+}

@@ -1,0 +1,30 @@
+CREATE TABLE IF NOT EXISTS "users" ("id" INTEGER PRIMARY KEY, "full_name" TEXT NOT NULL, "e_mail" TEXT UNIQUE, "balance" TEXT, "pts" REAL, "active" INTEGER, "tags" TEXT, "home" TEXT)
+ids 1 7
+1 Ana ana@x.pt 10.10 1.5 true ["a", "b"] Rua "A" temp=0
+updated 1
+7 Rui'; DROP TABLE users; -- 10.10 true
+1 Ana 0.30 false
+deleted 1 0
+missing is null: true
+table users: the object has no field Id (use toObject() without a strategy)
+step: UNIQUE constraint failed: users.e_mail
+CREATE TABLE IF NOT EXISTS "code" ("key" TEXT PRIMARY KEY NOT NULL, "n" INTEGER)
+k 5
+table plain has no @db.primary column
+through db.Conn: 1
+sqlite 3: true
+last id: 1
+updated: 2
+columns: ["id", "nome", "preco", "foto", "nota"]
+1 | pão | 0.45 | blob=3 | nota null=true
+2 | item 1 | 1.5 | blob=0 | nota null=true
+3 | item 2 | 3 | blob=0 | nota null=true
+by name: item 1
+count=6 total=22.95
+injection stored as text: true
+after rollback: 7
+syntax error: db | prepare: near "SELEC": syntax error
+constraint: step: NOT NULL constraint failed: produtos.nome
+params: statement expects 2 parameter(s), got 1
+open: db
+p21: live strings at exit: 0, live arrays: 0, live objects: 0

@@ -1,0 +1,97 @@
+package sqlite@0.1
+
+use p21.db
+
+extern "C" func sqlite3_open_v2(file: string, out: *int, flags: int, vfs: *void) : i32 from "sqlite3"
+extern "C" func sqlite3_close_v2(h: *void) : i32 from "sqlite3"
+extern "C" func sqlite3_errmsg(h: *void) : string from "sqlite3"
+extern "C" func sqlite3_prepare_v2(h: *void, sql: string, n: int, out: *int, tail: *void) : i32 from "sqlite3"
+extern "C" func sqlite3_finalize(st: *void) : i32 from "sqlite3"
+extern "C" func sqlite3_reset(st: *void) : i32 from "sqlite3"
+extern "C" func sqlite3_clear_bindings(st: *void) : i32 from "sqlite3"
+extern "C" func sqlite3_step(st: *void) : i32 from "sqlite3"
+extern "C" func sqlite3_bind_parameter_count(st: *void) : i32 from "sqlite3"
+extern "C" func sqlite3_bind_null(st: *void, i: int) : i32 from "sqlite3"
+extern "C" func sqlite3_bind_int64(st: *void, i: int, v: int) : i32 from "sqlite3"
+extern "C" func sqlite3_bind_double(st: *void, i: int, v: f64) : i32 from "sqlite3"
+extern "C" func sqlite3_bind_text(st: *void, i: int, v: string, n: int, destructor: int) : i32 from "sqlite3"
+extern "C" func sqlite3_bind_blob(st: *void, i: int, v: u8[], n: int, destructor: int) : i32 from "sqlite3"
+extern "C" func sqlite3_column_count(st: *void) : i32 from "sqlite3"
+extern "C" func sqlite3_column_name(st: *void, i: int) : string from "sqlite3"
+extern "C" func sqlite3_column_type(st: *void, i: int) : i32 from "sqlite3"
+extern "C" func sqlite3_column_int64(st: *void, i: int) : int from "sqlite3"
+extern "C" func sqlite3_column_double(st: *void, i: int) : f64 from "sqlite3"
+extern "C" func sqlite3_column_text(st: *void, i: int) : string from "sqlite3"
+extern "C" func sqlite3_column_blob(st: *void, i: int) : *u8 from "sqlite3"
+extern "C" func sqlite3_column_bytes(st: *void, i: int) : i32 from "sqlite3"
+extern "C" func sqlite3_last_insert_rowid(h: *void) : int from "sqlite3"
+extern "C" func sqlite3_changes(h: *void) : i32 from "sqlite3"
+extern "C" func sqlite3_libversion() : string from "sqlite3"
+
+const _OPEN_READWRITE_CREATE := 6
+const _ROW := 100
+const _DONE := 101
+const _TRANSIENT := -1
+
+type Conn {
+    h: *void
+}
+
+func Open(file: string) : Conn {
+    out := alloc(int, 1)
+    rc := sqlite3_open_v2(file, out, _OPEN_READWRITE_CREATE, null)
+    h := (*out)#*void
+    free(out)
+    if (rc != 0) {
+        msg := "cannot open database"
+        if (h != null) {
+            msg = sqlite3_errmsg(h)
+            sqlite3_close_v2(h)
+        }
+        error($"%file: %msg", "db")
+    }
+    return Conn{ h: h }
+}
+
+func (c: Conn) Close() {
+    if (c.h != null) { sqlite3_close_v2(c.h) }
+}
+
+func (c: Conn) fail(what: string) { error($"%what: %1", sqlite3_errmsg(c.h), "db") }
+
+func (c: Conn) Query(sql: string, args: db.Value[]) : db.Result {
+    s, perr := c.Prepare(sql)
+    if (perr != null) { error(perr) }
+    r, err := s.Query(args)
+    s.Close()
+    if (err != null) { error(err) }
+    return r
+}
+
+func (c: Conn) Exec(sql: string, args: db.Value[]) : int {
+    s, perr := c.Prepare(sql)
+    if (perr != null) { error(perr) }
+    n, err := s.Exec(args)
+    s.Close()
+    if (err != null) { error(err) }
+    return n
+}
+
+func (c: Conn) LastInsertId() : int { return sqlite3_last_insert_rowid(c.h) }
+
+func (c: Conn) Begin() {
+    _, err := c.Exec("BEGIN", [])
+    if (err != null) { error(err) }
+}
+
+func (c: Conn) Commit() {
+    _, err := c.Exec("COMMIT", [])
+    if (err != null) { error(err) }
+}
+
+func (c: Conn) Rollback() {
+    _, err := c.Exec("ROLLBACK", [])
+    if (err != null) { error(err) }
+}
+
+func Version() : string { return sqlite3_libversion() }

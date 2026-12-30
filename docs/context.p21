@@ -1,0 +1,9 @@
+use p21.db
+use p21.json
+use p21l.sqlite
+
+type User @db.table("users") { Id: int @db.primary, Name: string @require, Email: string @db.unique }
+
+func example(conn: sqlite.Conn, users: db.Table) {
+{{code}}
+}

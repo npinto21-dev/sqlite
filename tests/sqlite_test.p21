@@ -1,0 +1,102 @@
+use p21.db
+use p21.json
+use p21l.sqlite
+
+type Address { Street: string  }
+type User @db.table("users") @audit(true, false, "a\"b\n", -3, 2.5, 1.10m, 18446744073709551615, null) {
+    Id: int @db.primary
+    FullName: string @require
+    Email: string @db.unique @serialize("e_mail")
+    Balance: decimal
+    Score: f64 @db.column("pts")
+    Active: bool
+    Tags: string[]
+    Home: Address
+    Temp: int @db.ignore
+    secret: int
+}
+type Plain { A: int }
+type Code { Key: string @db.primary, N: i32 }
+
+func total(c: db.Conn) : int { return c.Query("SELECT count(*) FROM users", []).Rows[0][0].Int() }
+
+func tables() {
+conn := sqlite.Open(":memory:")
+    users := db.TableOf(metaof(User))
+    @sqlite.CreateSql(users)
+    conn.Create(users)
+    conn.Create(users)
+    u := User{ FullName: "Ana", Email: "ana@x.pt", Balance: 10.10m, Score: 1.5, Active: true, Tags: ["a", "b"], Temp: 9 }
+    u.Home.Street = "Rua \"A\""
+    id := conn.Insert(users, u.toObject())
+    u.Id = 7
+    u.Email = "rui@x.pt"
+    u.FullName = "Rui'; DROP TABLE users; --"
+    @"ids %id %1", conn.Insert(users, u.toObject())
+    a := fromObject(User, conn.Find(users, db.Int(1)))
+    @"%a.Id %a.FullName %a.Email %a.Balance %a.Score %a.Active %1 %a.Home.Street temp=%a.Temp", a.Tags
+    a.Balance = 0.30m
+    a.Active = false
+    @"updated %1", conn.Update(users, a.toObject())
+    all := fromObject(User[], conn.Select(users, "WHERE pts > ? ORDER BY id DESC", [db.Float(1.0)]))
+    for (x in all) { @"%x.Id %x.FullName %x.Balance %x.Active" }
+    @"deleted %1 %2", conn.Delete(users, db.Int(7)), conn.Delete(users, db.Int(7))
+    @"missing is null: %1", conn.Find(users, db.Int(7)).IsNull()
+    _, e1 := conn.Insert(users, a.toObject(type.snake_case))
+    @e1.message
+    a.Id = 0
+    _, e2 := conn.Insert(users, a.toObject())
+    @e2.message
+    codes := db.TableOf(metaof(Code))
+    @sqlite.CreateSql(codes)
+    conn.Create(codes)
+    conn.Insert(codes, Code{ Key: "k", N: 5#i32 }.toObject())
+    c := fromObject(Code, conn.Find(codes, db.Text("k")))
+    @"%c.Key %c.N"
+    _, e5 := conn.Find(db.TableOf(metaof(Plain)), db.Int(1))
+    @e5.message
+    @"through db.Conn: %1", total(conn)
+    conn.Close()
+}
+tables()
+
+conn := sqlite.Open(":memory:")
+@"sqlite 3: %1", sqlite.Version() > "3"
+conn.Exec("CREATE TABLE produtos (id INTEGER PRIMARY KEY, nome TEXT NOT NULL, preco REAL, foto BLOB, nota TEXT)", [])
+conn.Exec("INSERT INTO produtos (nome, preco, foto) VALUES (?, ?, ?)", [db.Text("pão"), db.Float(0.45), db.Blob([1, 2, 3]#u8[])])
+@"last id: %1", conn.LastInsertId()
+ins := conn.Prepare("INSERT INTO produtos (nome, preco) VALUES (?, ?)")
+conn.Begin()
+for (i := 1; i <= 5; i++) { ins.Exec([db.Text($"item %i"), db.Float(i#f64 * 1.5)]) }
+conn.Commit()
+ins.Close()
+n := conn.Exec("UPDATE produtos SET nota = ? WHERE preco > ?", [db.Text("caro"), db.Float(5.0)])
+@"updated: %n"
+rs := conn.Query("SELECT id, nome, preco, foto, nota FROM produtos WHERE id <= ? ORDER BY id", [db.Int(3)])
+@"columns: %1", rs.Columns
+for (row in rs.Rows) {
+    @"%1 | %2 | %3 | blob=%4 | nota null=%5", row[0].Int(), row[1].Str(), row[2].Float(), len(row[3].Bytes()), row[4].IsNull()
+}
+@"by name: %1", rs.Get(1, "nome").Str()
+cnt := conn.Query("SELECT count(*) AS n, sum(preco) AS total FROM produtos", [])
+@"count=%1 total=%2", cnt.Get(0, "n").Int(), cnt.Get(0, "total").Float()
+
+evil := "x'); DROP TABLE produtos; --"
+conn.Exec("INSERT INTO produtos (nome) VALUES (?)", [db.Text(evil)])
+back := conn.Query("SELECT nome FROM produtos WHERE nome = ?", [db.Text(evil)])
+@"injection stored as text: %1", len(back.Rows) == 1
+
+conn.Begin()
+conn.Exec("DELETE FROM produtos", [])
+conn.Rollback()
+@"after rollback: %1", conn.Query("SELECT count(*) FROM produtos", []).Rows[0][0].Int()
+
+_, e1 := conn.Exec("SELEC nada", [])
+@"syntax error: %1 | %2", e1.kind, e1.message
+_, e2 := conn.Exec("INSERT INTO produtos (nome) VALUES (NULL)", [])
+@"constraint: %1", e2.message
+_, e3 := conn.Query("SELECT ? + ?", [db.Int(1)])
+@"params: %1", e3.message
+_, e4 := sqlite.Open("/nao/existe/x.db")
+@"open: %1", e4.kind
+conn.Close()

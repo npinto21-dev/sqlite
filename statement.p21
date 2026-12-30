@@ -1,0 +1,84 @@
+package sqlite@0.1
+
+use p21.db
+use p21.bytes
+
+type Stmt {
+    c: Conn
+    st: *void
+}
+
+func (c: Conn) Prepare(sql: string) : Stmt {
+    out := alloc(int, 1)
+    rc := sqlite3_prepare_v2(c.h, sql, -1, out, null)
+    st := (*out)#*void
+    free(out)
+    if (rc != 0) {
+        _, err := c.fail("prepare")
+        error(err)
+    }
+    return Stmt{ c: c, st: st }
+}
+
+func (s: Stmt) bind(args: db.Value[]) {
+    sqlite3_reset(s.st)
+    sqlite3_clear_bindings(s.st)
+    want := sqlite3_bind_parameter_count(s.st)#int
+    if (want != len(args)) { error($"statement expects %want parameter(s), got %1", len(args), "db") }
+    for (i := 0; i < len(args); i++) {
+        a := args[i]
+        rc : i32 = 0
+        if (a.Kind == db.NULL) { rc = sqlite3_bind_null(s.st, i + 1) }
+        if (a.Kind == db.INTEGER) { rc = sqlite3_bind_int64(s.st, i + 1, a.I) }
+        if (a.Kind == db.FLOAT) { rc = sqlite3_bind_double(s.st, i + 1, a.F) }
+        if (a.Kind == db.TEXT) { rc = sqlite3_bind_text(s.st, i + 1, a.S, len(a.S#u8[]), _TRANSIENT) }
+        if (a.Kind == db.BLOB) { rc = sqlite3_bind_blob(s.st, i + 1, a.B, len(a.B), _TRANSIENT) }
+        if (rc != 0) {
+            _, err := s.c.fail($"bind parameter %1", i + 1)
+            error(err)
+        }
+    }
+}
+
+func (s: Stmt) column(i: int) : db.Value {
+    t := sqlite3_column_type(s.st, i)
+    if (t == db.INTEGER) { return db.Int(sqlite3_column_int64(s.st, i)) }
+    if (t == db.FLOAT) { return db.Float(sqlite3_column_double(s.st, i)) }
+    if (t == db.TEXT) { return db.Text(sqlite3_column_text(s.st, i)) }
+    if (t == db.BLOB) {
+        n := sqlite3_column_bytes(s.st, i)#int
+        if (n == 0) { return db.Blob([]) }
+        return db.Blob(bytes.FromPtr(sqlite3_column_blob(s.st, i), n))
+    }
+    return db.Null()
+}
+
+func (s: Stmt) Query(args: db.Value[]) : db.Result {
+    _, berr := s.bind(args)
+    if (berr != null) { error(berr) }
+    r := db.Result{}
+    n := sqlite3_column_count(s.st)#int
+    for (i := 0; i < n; i++) { r.Columns.push(sqlite3_column_name(s.st, i)) }
+    while (true) {
+        rc := sqlite3_step(s.st)
+        if (rc == _DONE) { break }
+        if (rc != _ROW) {
+            _, err := s.c.fail("step")
+            sqlite3_reset(s.st)
+            error(err)
+        }
+        row : db.Value[] = []
+        for (i := 0; i < n; i++) { row.push(s.column(i)) }
+        r.Rows.push(row)
+    }
+    sqlite3_reset(s.st)
+    return r
+}
+
+func (s: Stmt) Exec(args: db.Value[]) : int {
+    r, err := s.Query(args)
+    if (err != null) { error(err) }
+    return sqlite3_changes(s.c.h)#int
+}
+
+func (s: Stmt) Close() { sqlite3_finalize(s.st) }
