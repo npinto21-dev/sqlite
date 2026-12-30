@@ -3,3 +3,4 @@
 ## 0.1
 
 - First version as a separate package. It was `p21.db` in the standard library.
+- 0.1.1: `p21.mod` says that the package needs Pinto21 1.1 or newer.
