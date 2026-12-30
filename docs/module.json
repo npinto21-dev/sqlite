@@ -45,7 +45,9 @@
         {
           "title": "Conn",
           "body": "An open database.",
-          "symbols": []
+          "symbols": [
+            "Conn"
+          ]
         },
         {
           "title": "Conn.Query",
@@ -101,7 +103,9 @@
         {
           "title": "Stmt",
           "body": "A prepared statement. Close it before the connection.",
-          "symbols": []
+          "symbols": [
+            "Stmt"
+          ]
         },
         {
           "title": "Stmt.Query",
@@ -189,6 +193,20 @@
     }
   ],
   "symbols": [
+    {
+      "name": "Conn",
+      "kind": "type",
+      "signature": "type Conn { }",
+      "members": [],
+      "topic": "connection"
+    },
+    {
+      "name": "Stmt",
+      "kind": "type",
+      "signature": "type Stmt { }",
+      "members": [],
+      "topic": "connection"
+    },
     {
       "name": "Open",
       "kind": "function",
