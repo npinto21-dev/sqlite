@@ -293,7 +293,7 @@ func main() {
     for (name in ["Vicente", "Paulo", "Brigitte", "Nuno"]) {
         conn.Insert(users, User{ Name: name, Email: name + "@example.com" }.toObject())
     }
-    found := fromObject(User[], conn.Select(users, "WHERE name LIKE ? ORDER BY name", [db.Text("%%i%%")]))
+    found := fromObject(User[], conn.Select(users, "WHERE name LIKE ? ORDER BY name", [db.Text("%i%")]))
     for (user in found) { @"%user.Id %user.Name" }
     conn.Close()
 }
