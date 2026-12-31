@@ -22,11 +22,26 @@ func main() {
 }
 ```
 
+```sh
+p21c run main.p21
+p21c run main.p21
+```
+
+```output
+1 pen
+1 pen
+2 pen
+```
+
 Errors have the kind `db` and the message of SQLite.
 
 Every call blocks the whole program until SQLite answers. That suits tools, tests and
 local data; a service with many simultaneous requests is better served by a database
 server.
+
+The examples of this documentation are complete. To try one, save it as `main.p21` in an empty folder and run
+`p21c mod tidy .` once. Then use the commands below it, or `p21c run main.p21` when there are none. A line that ends in `&` leaves the program running: wait for it to start before the next line, and
+stop it with `kill %1`.
 
 ## Code that works with any database
 
@@ -36,6 +51,18 @@ writes parameters as `?`, PostgreSQL as `$1`.
 
 ```p21
 use p21.db
+use p21@npinto21-dev/sqlite@v0
 
 func count(c: db.Conn) : int { return c.Query("SELECT count(*) FROM items", []).Rows[0][0].Int() }
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    conn.Exec("CREATE TABLE items (name TEXT)", [])
+    @count(conn)
+    conn.Close()
+}
+```
+
+```output
+0
 ```

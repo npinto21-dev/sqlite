@@ -30,11 +30,26 @@ func main() {
 }
 ```
 
+```sh
+p21c run main.p21
+p21c run main.p21
+```
+
+```output
+1 pen
+1 pen
+2 pen
+```
+
 Errors have the kind `db` and the message of SQLite.
 
 Every call blocks the whole program until SQLite answers. That suits tools, tests and
 local data; a service with many simultaneous requests is better served by a database
 server.
+
+The examples of this documentation are complete. To try one, save it as `main.p21` in an empty folder and run
+`p21c mod tidy .` once. Then use the commands below it, or `p21c run main.p21` when there are none. A line that ends in `&` leaves the program running: wait for it to start before the next line, and
+stop it with `kill %1`.
 
 ### Code that works with any database
 
@@ -44,8 +59,20 @@ writes parameters as `?`, PostgreSQL as `$1`.
 
 ```p21
 use p21.db
+use p21@npinto21-dev/sqlite@v0
 
 func count(c: db.Conn) : int { return c.Query("SELECT count(*) FROM items", []).Rows[0][0].Int() }
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    conn.Exec("CREATE TABLE items (name TEXT)", [])
+    @count(conn)
+    conn.Close()
+}
+```
+
+```output
+0
 ```
 
 ## Connection
@@ -60,9 +87,31 @@ Opens a database and creates the file when it does not exist.
 
 - `file` — the path, or `:memory:` for a temporary database that disappears on `Close`.
 
+#### Example: A file that keeps the data
+
+The second time, the visit of the first is still there.
+
 ```p21
-temporary := sqlite.Open(":memory:")
-temporary.Close()
+use p21.db
+use p21@npinto21-dev/sqlite@v0
+
+func main() {
+    conn := sqlite.Open("visits.db")
+    conn.Exec("CREATE TABLE IF NOT EXISTS visits (at TEXT)", [])
+    conn.Exec("INSERT INTO visits VALUES (datetime('now'))", [])
+    @"visit number %1", conn.Query("SELECT count(*) FROM visits", []).Rows[0][0].Int()
+    conn.Close()
+}
+```
+
+```sh
+p21c run main.p21
+p21c run main.p21
+```
+
+```output
+visit number 1
+visit number 2
 ```
 
 ### Conn
@@ -72,6 +121,31 @@ type Conn { }
 ```
 
 An open database.
+
+#### Example: A function that receives the database
+
+Open it once, in `main`, and give it to the functions that need it.
+
+```p21
+use p21.db
+use p21@npinto21-dev/sqlite@v0
+
+func count(conn: sqlite.Conn) : int {
+    return conn.Query("SELECT count(*) FROM users", []).Rows[0][0].Int()
+}
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    conn.Exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)", [])
+    conn.Exec("INSERT INTO users (name) VALUES ('Brigitte'), ('Nuno')", [])
+    @count(conn)
+    conn.Close()
+}
+```
+
+```output
+2
+```
 
 ### Conn.Query
 
@@ -84,9 +158,33 @@ Runs a statement and returns every row.
 - `sql` — the statement, with `?` in the place of each value.
 - `args` — the values, in order. They are never joined to the SQL, which prevents injection.
 
+#### Example: Finding by name, safely
+
+The second name tries to change the query. It is only a name that nobody has.
+
 ```p21
-found := conn.Query("SELECT name FROM users WHERE id = ?", [db.Int(1)])
-if (len(found.Rows) > 0) { @found.Get(0, "name").Str() }
+use p21.db
+use p21@npinto21-dev/sqlite@v0
+
+func find(conn: sqlite.Conn, name: string) : string {
+    r := conn.Query("SELECT id, name FROM users WHERE name = ?", [db.Text(name)])
+    if (len(r.Rows) == 0) { return "nobody" }
+    return $"%1 is number %2", r.Get(0, "name").Str(), r.Get(0, "id").Int()
+}
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    conn.Exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)", [])
+    conn.Exec("INSERT INTO users (name) VALUES ('Brigitte')", [])
+    @find(conn, "Brigitte")
+    @find(conn, "x' OR '1'='1")
+    conn.Close()
+}
+```
+
+```output
+Brigitte is number 1
+nobody
 ```
 
 ### Conn.Exec
@@ -100,8 +198,29 @@ Runs a statement and returns the number of rows changed.
 - `sql` — the statement, with `?` in the place of each value.
 - `args` — the values, in order.
 
+#### Example: Knowing if something changed
+
+Zero rows is not an error: nobody had that identifier.
+
 ```p21
-changed := conn.Exec("UPDATE users SET name = ? WHERE id = ?", [db.Text("Brigitte"), db.Int(1)])
+use p21.db
+use p21@npinto21-dev/sqlite@v0
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    conn.Exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)", [])
+    conn.Exec("INSERT INTO users (name) VALUES ('Nuno')", [])
+    for (id in [1, 9]) {
+        changed := conn.Exec("UPDATE users SET name = ? WHERE id = ?", [db.Text("Paulo"), db.Int(id)])
+        @"id %id: %changed changed"
+    }
+    conn.Close()
+}
+```
+
+```output
+id 1: 1 changed
+id 9: 0 changed
 ```
 
 ### Conn.LastInsertId
@@ -111,6 +230,30 @@ func (Conn) LastInsertId() : int
 ```
 
 The identifier of the last row inserted.
+
+#### Example: The number given to a new row
+
+Ask right after the `INSERT`, on the same connection.
+
+```p21
+use p21.db
+use p21@npinto21-dev/sqlite@v0
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    conn.Exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)", [])
+    for (name in ["Brigitte", "Nuno"]) {
+        conn.Exec("INSERT INTO users (name) VALUES (?)", [db.Text(name)])
+        @"%name is number %1", conn.LastInsertId()
+    }
+    conn.Close()
+}
+```
+
+```output
+Brigitte is number 1
+Nuno is number 2
+```
 
 ### Conn.Begin, Conn.Commit, Conn.Rollback
 
@@ -122,14 +265,48 @@ func (Conn) Rollback()
 
 Start, keep and undo a transaction. A connection has one transaction at a time.
 
+#### Example: Moving money, or nothing at all
+
+The account 2 does not accept more than 100. When it refuses, the money goes back to the account 1.
+
 ```p21
-conn.Begin()
-_, err := conn.Exec("DELETE FROM users", [])
-if (err != null) {
-    conn.Rollback()
-    error(err)
+use p21.db
+use p21@npinto21-dev/sqlite@v0
+
+func move(conn: sqlite.Conn, amount: int) {
+    conn.Begin()
+    conn.Exec("UPDATE accounts SET balance = balance - ? WHERE id = 1", [db.Int(amount)])
+    _, err := conn.Exec("UPDATE accounts SET balance = balance + ? WHERE id = 2", [db.Int(amount)])
+    if (err != null) {
+        conn.Rollback()
+        error(err)
+    }
+    conn.Commit()
 }
-conn.Commit()
+
+func show(conn: sqlite.Conn) {
+    for (row in conn.Query("SELECT id, balance FROM accounts", []).Rows) { @"account %1: %2", row[0].Int(), row[1].Int() }
+}
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    conn.Exec("CREATE TABLE accounts (id INTEGER PRIMARY KEY, balance INTEGER CHECK (balance <= 100))", [])
+    conn.Exec("INSERT INTO accounts VALUES (1, 90), (2, 50)", [])
+    move(conn, 20)
+    show(conn)
+    _, err := move(conn, 60)
+    @err.message
+    show(conn)
+    conn.Close()
+}
+```
+
+```output
+account 1: 70
+account 2: 70
+step: CHECK constraint failed: balance <= 100
+account 1: 70
+account 2: 70
 ```
 
 ### Conn.Close
@@ -140,6 +317,32 @@ func (Conn) Close()
 
 Closes the database.
 
+#### Example: Closing whatever happens
+
+`defer` closes the database when the function ends, also after an error.
+
+```p21
+use p21.db
+use p21@npinto21-dev/sqlite@v0
+
+func total(file: string) : int {
+    conn := sqlite.Open(file)
+    defer conn.Close()
+    r, err := conn.Query("SELECT count(*) FROM missing", [])
+    if (err != null) { error(err) }
+    return r.Rows[0][0].Int()
+}
+
+func main() {
+    _, err := total(":memory:")
+    @err
+}
+```
+
+```output
+db: prepare: no such table: missing
+```
+
 ### Version
 
 ```p21
@@ -147,6 +350,24 @@ func Version() : string
 ```
 
 The version of SQLite in use.
+
+#### Example: Checking for a recent SQLite
+
+`RETURNING` only exists since the version 3.35.
+
+```p21
+use p21.str
+use p21@npinto21-dev/sqlite@v0
+
+func main() {
+    parts := str.Split(sqlite.Version(), ".")
+    @str.ToInt(parts[0]) == 3 and str.ToInt(parts[1]) >= 35
+}
+```
+
+```output
+true
+```
 
 ### Conn.Prepare
 
@@ -158,10 +379,29 @@ Analyses a statement once, to run it many times.
 
 - `sql` — the statement, with `?` in the place of each value.
 
+#### Example: Many rows, one statement
+
+Inside a transaction it is much faster, because the file is written only once.
+
 ```p21
-insert := conn.Prepare("INSERT INTO users (name) VALUES (?)")
-for (name in ["Brigitte", "Nuno"]) { insert.Exec([db.Text(name)]) }
-insert.Close()
+use p21.db
+use p21@npinto21-dev/sqlite@v0
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    conn.Exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)", [])
+    conn.Begin()
+    insert := conn.Prepare("INSERT INTO users (name) VALUES (?)")
+    for (i := 1; i <= 1000; i++) { insert.Exec([db.Text($"user %i")]) }
+    insert.Close()
+    conn.Commit()
+    @conn.Query("SELECT count(*) FROM users", []).Rows[0][0].Int()
+    conn.Close()
+}
+```
+
+```output
+1000
 ```
 
 ### Stmt
@@ -171,6 +411,28 @@ type Stmt { }
 ```
 
 A prepared statement. Close it before the connection.
+
+#### Example: Closing before the connection
+
+`defer` runs from the last to the first, so the order is right.
+
+```p21
+use p21.db
+use p21@npinto21-dev/sqlite@v0
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    conn.Exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)", [])
+    defer conn.Close()
+    find := conn.Prepare("SELECT name FROM users WHERE id = ?")
+    defer find.Close()
+    @len(find.Query([db.Int(1)]).Rows)
+}
+```
+
+```output
+0
+```
 
 ### Stmt.Query
 
@@ -182,6 +444,30 @@ Runs the statement and returns every row.
 
 - `args` — the values, in order.
 
+#### Example: The same question for several values
+
+The statement is read by SQLite only once.
+
+```p21
+use p21.db
+use p21@npinto21-dev/sqlite@v0
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    conn.Exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)", [])
+    conn.Exec("INSERT INTO users (name) VALUES ('Brigitte'), ('Nuno'), ('Manuel')", [])
+    find := conn.Prepare("SELECT name FROM users WHERE id = ?")
+    for (id in [1, 3]) { @find.Query([db.Int(id)]).Rows[0][0].Str() }
+    find.Close()
+    conn.Close()
+}
+```
+
+```output
+Brigitte
+Manuel
+```
+
 ### Stmt.Exec
 
 ```p21
@@ -192,6 +478,30 @@ Runs the statement and returns the number of rows changed.
 
 - `args` — the values, in order.
 
+#### Example: Changing several rows
+
+Each call gives how many rows changed.
+
+```p21
+use p21.db
+use p21@npinto21-dev/sqlite@v0
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    conn.Exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)", [])
+    conn.Exec("INSERT INTO users (name) VALUES ('Brigitte'), ('Nuno')", [])
+    remove := conn.Prepare("DELETE FROM users WHERE name = ?")
+    for (name in ["Nuno", "Vicente"]) { @"%name: %1", remove.Exec([db.Text(name)]) }
+    remove.Close()
+    conn.Close()
+}
+```
+
+```output
+Nuno: 1
+Vicente: 0
+```
+
 ### Stmt.Close
 
 ```p21
@@ -199,6 +509,28 @@ func (Stmt) Close()
 ```
 
 Releases the statement.
+
+#### Example: Releasing a statement
+
+After this, the statement cannot be used.
+
+```p21
+use p21.db
+use p21@npinto21-dev/sqlite@v0
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    conn.Exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)", [])
+    names := conn.Prepare("SELECT name FROM users")
+    @len(names.Query([]).Rows)
+    names.Close()
+    conn.Close()
+}
+```
+
+```output
+0
+```
 
 ## Tables from a type
 
@@ -228,6 +560,10 @@ func main() {
 }
 ```
 
+```output
+Brigitte
+```
+
 ### CreateSql
 
 ```p21
@@ -238,6 +574,30 @@ The `CREATE TABLE` statement for a table.
 
 - `t` — the table.
 
+#### Example: Seeing the SQL of a table
+
+Useful to keep it in a file, or to compare it with the database.
+
+```p21
+use p21.db
+use p21.json
+use p21@npinto21-dev/sqlite@v0
+
+type User @db.table("users") {
+    Id: int @db.primary
+    Name: string @require
+    Email: string @db.unique
+}
+
+func main() {
+    @sqlite.CreateSql(db.TableOf(metaof(User)))
+}
+```
+
+```output
+CREATE TABLE IF NOT EXISTS "users" ("id" INTEGER PRIMARY KEY, "name" TEXT NOT NULL, "email" TEXT UNIQUE)
+```
+
 ### Conn.Create
 
 ```p21
@@ -247,6 +607,36 @@ func (Conn) Create(t: db.Table)
 Creates the table when it does not exist. It never changes an existing table.
 
 - `t` — the table.
+
+#### Example: Calling it at every start
+
+The second time does nothing, and the data stays.
+
+```p21
+use p21.db
+use p21.json
+use p21@npinto21-dev/sqlite@v0
+
+type User @db.table("users") {
+    Id: int @db.primary
+    Name: string @require
+    Email: string @db.unique
+}
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    users := db.TableOf(metaof(User))
+    conn.Create(users)
+    conn.Insert(users, User{ Name: "Nuno", Email: "nuno@example.com" }.toObject())
+    conn.Create(users)
+    @len(conn.Select(users, "", []).Items)
+    conn.Close()
+}
+```
+
+```output
+1
+```
 
 ### Conn.Insert
 
@@ -259,6 +649,37 @@ Inserts a row and returns its identifier.
 - `t` — the table.
 - `v` — the object, from `toObject()` without a naming strategy. An integer primary key of 0 is chosen by SQLite.
 
+#### Example: Two users with the same email
+
+`@db.unique` makes the second one fail.
+
+```p21
+use p21.db
+use p21.json
+use p21@npinto21-dev/sqlite@v0
+
+type User @db.table("users") {
+    Id: int @db.primary
+    Name: string @require
+    Email: string @db.unique
+}
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    users := db.TableOf(metaof(User))
+    conn.Create(users)
+    @conn.Insert(users, User{ Name: "Brigitte", Email: "b@example.com" }.toObject())
+    _, err := conn.Insert(users, User{ Name: "Paulo", Email: "b@example.com" }.toObject())
+    @err
+    conn.Close()
+}
+```
+
+```output
+1
+db: step: UNIQUE constraint failed: users.email
+```
+
 ### Conn.Update
 
 ```p21
@@ -269,6 +690,40 @@ Updates the row with the primary key of the object. Returns 1, or 0 when there i
 
 - `t` — the table.
 - `v` — the object, from `toObject()` without a naming strategy.
+
+#### Example: Changing the name of a user
+
+Read, change and write back.
+
+```p21
+use p21.db
+use p21.json
+use p21@npinto21-dev/sqlite@v0
+
+type User @db.table("users") {
+    Id: int @db.primary
+    Name: string @require
+    Email: string @db.unique
+}
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    users := db.TableOf(metaof(User))
+    conn.Create(users)
+    id := conn.Insert(users, User{ Name: "Nuno", Email: "nuno@example.com" }.toObject())
+
+    user := fromObject(User, conn.Find(users, db.Int(id)))
+    user.Name = "Guilherme"
+    @conn.Update(users, user.toObject())
+    @conn.Find(users, db.Int(id)).Get("Name").Str()
+    conn.Close()
+}
+```
+
+```output
+1
+Guilherme
+```
 
 ### Conn.Delete
 
@@ -281,6 +736,37 @@ Deletes the row with this primary key. Returns 1, or 0 when there is none.
 - `t` — the table.
 - `id` — the primary key.
 
+#### Example: Removing twice
+
+The second time there is nothing to remove.
+
+```p21
+use p21.db
+use p21.json
+use p21@npinto21-dev/sqlite@v0
+
+type User @db.table("users") {
+    Id: int @db.primary
+    Name: string @require
+    Email: string @db.unique
+}
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    users := db.TableOf(metaof(User))
+    conn.Create(users)
+    id := conn.Insert(users, User{ Name: "Nuno", Email: "nuno@example.com" }.toObject())
+    @conn.Delete(users, db.Int(id))
+    @conn.Delete(users, db.Int(id))
+    conn.Close()
+}
+```
+
+```output
+1
+0
+```
+
 ### Conn.Find
 
 ```p21
@@ -292,10 +778,45 @@ The row with this primary key, or a JSON null when there is none.
 - `t` — the table.
 - `id` — the primary key.
 
+#### Example: A user that may not exist
+
+Check for null before turning it into the type.
+
 ```p21
-found := conn.Find(users, db.Int(7))
-if (found.IsNull()) { error("no such user", "notfound") }
-user := fromObject(User, found)
+use p21.db
+use p21.json
+use p21@npinto21-dev/sqlite@v0
+
+type User @db.table("users") {
+    Id: int @db.primary
+    Name: string @require
+    Email: string @db.unique
+}
+
+func greet(conn: sqlite.Conn, users: db.Table, id: int) {
+    found := conn.Find(users, db.Int(id))
+    if (found.IsNull()) {
+        @"no user %id"
+        return
+    }
+    user := fromObject(User, found)
+    @"hello, %user.Name"
+}
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    users := db.TableOf(metaof(User))
+    conn.Create(users)
+    conn.Insert(users, User{ Name: "Brigitte", Email: "b@example.com" }.toObject())
+    greet(conn, users, 1)
+    greet(conn, users, 7)
+    conn.Close()
+}
+```
+
+```output
+hello, Brigitte
+no user 7
 ```
 
 ### Conn.Select
@@ -310,8 +831,37 @@ The rows as a JSON array, for `fromObject(T[], ...)`.
 - `rest` — the SQL after the table name, such as `WHERE name = ? ORDER BY id`, or an empty text. Never put values in it.
 - `args` — the values, in order.
 
+#### Example: The users with a certain letter
+
+The result becomes an array of the type.
+
 ```p21
-all := fromObject(User[], conn.Select(users, "WHERE name LIKE ? ORDER BY id", [db.Text("A%")]))
+use p21.db
+use p21.json
+use p21@npinto21-dev/sqlite@v0
+
+type User @db.table("users") {
+    Id: int @db.primary
+    Name: string @require
+    Email: string @db.unique
+}
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    users := db.TableOf(metaof(User))
+    conn.Create(users)
+    for (name in ["Vicente", "Paulo", "Brigitte", "Nuno"]) {
+        conn.Insert(users, User{ Name: name, Email: name + "@example.com" }.toObject())
+    }
+    found := fromObject(User[], conn.Select(users, "WHERE name LIKE ? ORDER BY name", [db.Text("%%i%%")]))
+    for (user in found) { @"%user.Id %user.Name" }
+    conn.Close()
+}
+```
+
+```output
+3 Brigitte
+1 Vicente
 ```
 
 ## Index

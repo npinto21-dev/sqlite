@@ -20,12 +20,12 @@
       "sections": [
         {
           "title": "",
-          "body": "`sqlite` opens SQLite databases. Values, results and table descriptions come from\n`p21.db`, in the standard library, and are the same for every database package.\n\nAdd the import, then run `p21c mod tidy .` to download the package and pin its\nversion in `p21.lock`. SQLite itself is the library of the system: included in macOS;\nin Debian, `libsqlite3-dev` to build and `libsqlite3-0` to run.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc main() {\n    conn := sqlite.Open(\"shop.db\")\n    conn.Exec(\"CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, name TEXT)\", [])\n    conn.Exec(\"INSERT INTO items (name) VALUES (?)\", [db.Text(\"pen\")])\n    for (row in conn.Query(\"SELECT id, name FROM items\", []).Rows) { @\"%1 %2\", row[0].Int(), row[1].Str() }\n    conn.Close()\n}\n```\n\nErrors have the kind `db` and the message of SQLite.\n\nEvery call blocks the whole program until SQLite answers. That suits tools, tests and\nlocal data; a service with many simultaneous requests is better served by a database\nserver.",
+          "body": "`sqlite` opens SQLite databases. Values, results and table descriptions come from\n`p21.db`, in the standard library, and are the same for every database package.\n\nAdd the import, then run `p21c mod tidy .` to download the package and pin its\nversion in `p21.lock`. SQLite itself is the library of the system: included in macOS;\nin Debian, `libsqlite3-dev` to build and `libsqlite3-0` to run.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc main() {\n    conn := sqlite.Open(\"shop.db\")\n    conn.Exec(\"CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, name TEXT)\", [])\n    conn.Exec(\"INSERT INTO items (name) VALUES (?)\", [db.Text(\"pen\")])\n    for (row in conn.Query(\"SELECT id, name FROM items\", []).Rows) { @\"%1 %2\", row[0].Int(), row[1].Str() }\n    conn.Close()\n}\n```\n\n```sh\np21c run main.p21\np21c run main.p21\n```\n\n```output\n1 pen\n1 pen\n2 pen\n```\n\nErrors have the kind `db` and the message of SQLite.\n\nEvery call blocks the whole program until SQLite answers. That suits tools, tests and\nlocal data; a service with many simultaneous requests is better served by a database\nserver.\n\nThe examples of this documentation are complete. To try one, save it as `main.p21` in an empty folder and run\n`p21c mod tidy .` once. Then use the commands below it, or `p21c run main.p21` when there are none. A line that ends in `&` leaves the program running: wait for it to start before the next line, and\nstop it with `kill %1`.",
           "symbols": []
         },
         {
           "title": "Code that works with any database",
-          "body": "`sqlite.Conn` satisfies the interface `db.Conn`. A function that receives `db.Conn`\ndoes not depend on this package. The SQL still has to suit both databases: SQLite\nwrites parameters as `?`, PostgreSQL as `$1`.\n\n```p21\nuse p21.db\n\nfunc count(c: db.Conn) : int { return c.Query(\"SELECT count(*) FROM items\", []).Rows[0][0].Int() }\n```",
+          "body": "`sqlite.Conn` satisfies the interface `db.Conn`. A function that receives `db.Conn`\ndoes not depend on this package. The SQL still has to suit both databases: SQLite\nwrites parameters as `?`, PostgreSQL as `$1`.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc count(c: db.Conn) : int { return c.Query(\"SELECT count(*) FROM items\", []).Rows[0][0].Int() }\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    conn.Exec(\"CREATE TABLE items (name TEXT)\", [])\n    @count(conn)\n    conn.Close()\n}\n```\n\n```output\n0\n```",
           "symbols": []
         }
       ]
@@ -37,42 +37,42 @@
       "sections": [
         {
           "title": "Open",
-          "body": "Opens a database and creates the file when it does not exist.\n\n- `file` — the path, or `:memory:` for a temporary database that disappears on `Close`.\n\n```p21\ntemporary := sqlite.Open(\":memory:\")\ntemporary.Close()\n```",
+          "body": "Opens a database and creates the file when it does not exist.\n\n- `file` — the path, or `:memory:` for a temporary database that disappears on `Close`.\n\n### Example: A file that keeps the data\n\nThe second time, the visit of the first is still there.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc main() {\n    conn := sqlite.Open(\"visits.db\")\n    conn.Exec(\"CREATE TABLE IF NOT EXISTS visits (at TEXT)\", [])\n    conn.Exec(\"INSERT INTO visits VALUES (datetime('now'))\", [])\n    @\"visit number %1\", conn.Query(\"SELECT count(*) FROM visits\", []).Rows[0][0].Int()\n    conn.Close()\n}\n```\n\n```sh\np21c run main.p21\np21c run main.p21\n```\n\n```output\nvisit number 1\nvisit number 2\n```",
           "symbols": [
             "Open"
           ]
         },
         {
           "title": "Conn",
-          "body": "An open database.",
+          "body": "An open database.\n\n### Example: A function that receives the database\n\nOpen it once, in `main`, and give it to the functions that need it.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc count(conn: sqlite.Conn) : int {\n    return conn.Query(\"SELECT count(*) FROM users\", []).Rows[0][0].Int()\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    conn.Exec(\"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)\", [])\n    conn.Exec(\"INSERT INTO users (name) VALUES ('Brigitte'), ('Nuno')\", [])\n    @count(conn)\n    conn.Close()\n}\n```\n\n```output\n2\n```",
           "symbols": [
             "Conn"
           ]
         },
         {
           "title": "Conn.Query",
-          "body": "Runs a statement and returns every row.\n\n- `sql` — the statement, with `?` in the place of each value.\n- `args` — the values, in order. They are never joined to the SQL, which prevents injection.\n\n```p21\nfound := conn.Query(\"SELECT name FROM users WHERE id = ?\", [db.Int(1)])\nif (len(found.Rows) > 0) { @found.Get(0, \"name\").Str() }\n```",
+          "body": "Runs a statement and returns every row.\n\n- `sql` — the statement, with `?` in the place of each value.\n- `args` — the values, in order. They are never joined to the SQL, which prevents injection.\n\n### Example: Finding by name, safely\n\nThe second name tries to change the query. It is only a name that nobody has.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc find(conn: sqlite.Conn, name: string) : string {\n    r := conn.Query(\"SELECT id, name FROM users WHERE name = ?\", [db.Text(name)])\n    if (len(r.Rows) == 0) { return \"nobody\" }\n    return $\"%1 is number %2\", r.Get(0, \"name\").Str(), r.Get(0, \"id\").Int()\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    conn.Exec(\"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)\", [])\n    conn.Exec(\"INSERT INTO users (name) VALUES ('Brigitte')\", [])\n    @find(conn, \"Brigitte\")\n    @find(conn, \"x' OR '1'='1\")\n    conn.Close()\n}\n```\n\n```output\nBrigitte is number 1\nnobody\n```",
           "symbols": [
             "Conn.Query"
           ]
         },
         {
           "title": "Conn.Exec",
-          "body": "Runs a statement and returns the number of rows changed.\n\n- `sql` — the statement, with `?` in the place of each value.\n- `args` — the values, in order.\n\n```p21\nchanged := conn.Exec(\"UPDATE users SET name = ? WHERE id = ?\", [db.Text(\"Brigitte\"), db.Int(1)])\n```",
+          "body": "Runs a statement and returns the number of rows changed.\n\n- `sql` — the statement, with `?` in the place of each value.\n- `args` — the values, in order.\n\n### Example: Knowing if something changed\n\nZero rows is not an error: nobody had that identifier.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    conn.Exec(\"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)\", [])\n    conn.Exec(\"INSERT INTO users (name) VALUES ('Nuno')\", [])\n    for (id in [1, 9]) {\n        changed := conn.Exec(\"UPDATE users SET name = ? WHERE id = ?\", [db.Text(\"Paulo\"), db.Int(id)])\n        @\"id %id: %changed changed\"\n    }\n    conn.Close()\n}\n```\n\n```output\nid 1: 1 changed\nid 9: 0 changed\n```",
           "symbols": [
             "Conn.Exec"
           ]
         },
         {
           "title": "Conn.LastInsertId",
-          "body": "The identifier of the last row inserted.",
+          "body": "The identifier of the last row inserted.\n\n### Example: The number given to a new row\n\nAsk right after the `INSERT`, on the same connection.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    conn.Exec(\"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)\", [])\n    for (name in [\"Brigitte\", \"Nuno\"]) {\n        conn.Exec(\"INSERT INTO users (name) VALUES (?)\", [db.Text(name)])\n        @\"%name is number %1\", conn.LastInsertId()\n    }\n    conn.Close()\n}\n```\n\n```output\nBrigitte is number 1\nNuno is number 2\n```",
           "symbols": [
             "Conn.LastInsertId"
           ]
         },
         {
           "title": "Conn.Begin, Conn.Commit, Conn.Rollback",
-          "body": "Start, keep and undo a transaction. A connection has one transaction at a time.\n\n```p21\nconn.Begin()\n_, err := conn.Exec(\"DELETE FROM users\", [])\nif (err != null) {\n    conn.Rollback()\n    error(err)\n}\nconn.Commit()\n```",
+          "body": "Start, keep and undo a transaction. A connection has one transaction at a time.\n\n### Example: Moving money, or nothing at all\n\nThe account 2 does not accept more than 100. When it refuses, the money goes back to the account 1.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc move(conn: sqlite.Conn, amount: int) {\n    conn.Begin()\n    conn.Exec(\"UPDATE accounts SET balance = balance - ? WHERE id = 1\", [db.Int(amount)])\n    _, err := conn.Exec(\"UPDATE accounts SET balance = balance + ? WHERE id = 2\", [db.Int(amount)])\n    if (err != null) {\n        conn.Rollback()\n        error(err)\n    }\n    conn.Commit()\n}\n\nfunc show(conn: sqlite.Conn) {\n    for (row in conn.Query(\"SELECT id, balance FROM accounts\", []).Rows) { @\"account %1: %2\", row[0].Int(), row[1].Int() }\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    conn.Exec(\"CREATE TABLE accounts (id INTEGER PRIMARY KEY, balance INTEGER CHECK (balance <= 100))\", [])\n    conn.Exec(\"INSERT INTO accounts VALUES (1, 90), (2, 50)\", [])\n    move(conn, 20)\n    show(conn)\n    _, err := move(conn, 60)\n    @err.message\n    show(conn)\n    conn.Close()\n}\n```\n\n```output\naccount 1: 70\naccount 2: 70\nstep: CHECK constraint failed: balance <= 100\naccount 1: 70\naccount 2: 70\n```",
           "symbols": [
             "Conn.Begin",
             "Conn.Commit",
@@ -81,49 +81,49 @@
         },
         {
           "title": "Conn.Close",
-          "body": "Closes the database.",
+          "body": "Closes the database.\n\n### Example: Closing whatever happens\n\n`defer` closes the database when the function ends, also after an error.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc total(file: string) : int {\n    conn := sqlite.Open(file)\n    defer conn.Close()\n    r, err := conn.Query(\"SELECT count(*) FROM missing\", [])\n    if (err != null) { error(err) }\n    return r.Rows[0][0].Int()\n}\n\nfunc main() {\n    _, err := total(\":memory:\")\n    @err\n}\n```\n\n```output\ndb: prepare: no such table: missing\n```",
           "symbols": [
             "Conn.Close"
           ]
         },
         {
           "title": "Version",
-          "body": "The version of SQLite in use.",
+          "body": "The version of SQLite in use.\n\n### Example: Checking for a recent SQLite\n\n`RETURNING` only exists since the version 3.35.\n\n```p21\nuse p21.str\nuse p21@npinto21-dev/sqlite@v0\n\nfunc main() {\n    parts := str.Split(sqlite.Version(), \".\")\n    @str.ToInt(parts[0]) == 3 and str.ToInt(parts[1]) >= 35\n}\n```\n\n```output\ntrue\n```",
           "symbols": [
             "Version"
           ]
         },
         {
           "title": "Conn.Prepare",
-          "body": "Analyses a statement once, to run it many times.\n\n- `sql` — the statement, with `?` in the place of each value.\n\n```p21\ninsert := conn.Prepare(\"INSERT INTO users (name) VALUES (?)\")\nfor (name in [\"Brigitte\", \"Nuno\"]) { insert.Exec([db.Text(name)]) }\ninsert.Close()\n```",
+          "body": "Analyses a statement once, to run it many times.\n\n- `sql` — the statement, with `?` in the place of each value.\n\n### Example: Many rows, one statement\n\nInside a transaction it is much faster, because the file is written only once.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    conn.Exec(\"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)\", [])\n    conn.Begin()\n    insert := conn.Prepare(\"INSERT INTO users (name) VALUES (?)\")\n    for (i := 1; i <= 1000; i++) { insert.Exec([db.Text($\"user %i\")]) }\n    insert.Close()\n    conn.Commit()\n    @conn.Query(\"SELECT count(*) FROM users\", []).Rows[0][0].Int()\n    conn.Close()\n}\n```\n\n```output\n1000\n```",
           "symbols": [
             "Conn.Prepare"
           ]
         },
         {
           "title": "Stmt",
-          "body": "A prepared statement. Close it before the connection.",
+          "body": "A prepared statement. Close it before the connection.\n\n### Example: Closing before the connection\n\n`defer` runs from the last to the first, so the order is right.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    conn.Exec(\"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)\", [])\n    defer conn.Close()\n    find := conn.Prepare(\"SELECT name FROM users WHERE id = ?\")\n    defer find.Close()\n    @len(find.Query([db.Int(1)]).Rows)\n}\n```\n\n```output\n0\n```",
           "symbols": [
             "Stmt"
           ]
         },
         {
           "title": "Stmt.Query",
-          "body": "Runs the statement and returns every row.\n\n- `args` — the values, in order.",
+          "body": "Runs the statement and returns every row.\n\n- `args` — the values, in order.\n\n### Example: The same question for several values\n\nThe statement is read by SQLite only once.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    conn.Exec(\"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)\", [])\n    conn.Exec(\"INSERT INTO users (name) VALUES ('Brigitte'), ('Nuno'), ('Manuel')\", [])\n    find := conn.Prepare(\"SELECT name FROM users WHERE id = ?\")\n    for (id in [1, 3]) { @find.Query([db.Int(id)]).Rows[0][0].Str() }\n    find.Close()\n    conn.Close()\n}\n```\n\n```output\nBrigitte\nManuel\n```",
           "symbols": [
             "Stmt.Query"
           ]
         },
         {
           "title": "Stmt.Exec",
-          "body": "Runs the statement and returns the number of rows changed.\n\n- `args` — the values, in order.",
+          "body": "Runs the statement and returns the number of rows changed.\n\n- `args` — the values, in order.\n\n### Example: Changing several rows\n\nEach call gives how many rows changed.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    conn.Exec(\"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)\", [])\n    conn.Exec(\"INSERT INTO users (name) VALUES ('Brigitte'), ('Nuno')\", [])\n    remove := conn.Prepare(\"DELETE FROM users WHERE name = ?\")\n    for (name in [\"Nuno\", \"Vicente\"]) { @\"%name: %1\", remove.Exec([db.Text(name)]) }\n    remove.Close()\n    conn.Close()\n}\n```\n\n```output\nNuno: 1\nVicente: 0\n```",
           "symbols": [
             "Stmt.Exec"
           ]
         },
         {
           "title": "Stmt.Close",
-          "body": "Releases the statement.",
+          "body": "Releases the statement.\n\n### Example: Releasing a statement\n\nAfter this, the statement cannot be used.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    conn.Exec(\"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)\", [])\n    names := conn.Prepare(\"SELECT name FROM users\")\n    @len(names.Query([]).Rows)\n    names.Close()\n    conn.Close()\n}\n```\n\n```output\n0\n```",
           "symbols": [
             "Stmt.Close"
           ]
@@ -137,54 +137,54 @@
       "sections": [
         {
           "title": "",
-          "body": "`db.TableOf(metaof(T))` describes a table from the annotations of a type, and the\nfunctions below use that description. A decimal is stored as text, so SQL compares it\nas text. There are no migrations and no keys with several columns.\n\n```p21\nuse p21.db\nuse p21.json\nuse p21@npinto21-dev/sqlite@v0\n\ntype User @db.table(\"users\") {\n    Id: int @db.primary\n    Name: string @require\n    Email: string @db.unique\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    users := db.TableOf(metaof(User))\n    conn.Create(users)\n    id := conn.Insert(users, User{ Name: \"Brigitte\", Email: \"brigitte@example.com\" }.toObject())\n    brigitte := fromObject(User, conn.Find(users, db.Int(id)))\n    @brigitte.Name\n    conn.Close()\n}\n```",
+          "body": "`db.TableOf(metaof(T))` describes a table from the annotations of a type, and the\nfunctions below use that description. A decimal is stored as text, so SQL compares it\nas text. There are no migrations and no keys with several columns.\n\n```p21\nuse p21.db\nuse p21.json\nuse p21@npinto21-dev/sqlite@v0\n\ntype User @db.table(\"users\") {\n    Id: int @db.primary\n    Name: string @require\n    Email: string @db.unique\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    users := db.TableOf(metaof(User))\n    conn.Create(users)\n    id := conn.Insert(users, User{ Name: \"Brigitte\", Email: \"brigitte@example.com\" }.toObject())\n    brigitte := fromObject(User, conn.Find(users, db.Int(id)))\n    @brigitte.Name\n    conn.Close()\n}\n```\n\n```output\nBrigitte\n```",
           "symbols": []
         },
         {
           "title": "CreateSql",
-          "body": "The `CREATE TABLE` statement for a table.\n\n- `t` — the table.",
+          "body": "The `CREATE TABLE` statement for a table.\n\n- `t` — the table.\n\n### Example: Seeing the SQL of a table\n\nUseful to keep it in a file, or to compare it with the database.\n\n```p21\nuse p21.db\nuse p21.json\nuse p21@npinto21-dev/sqlite@v0\n\ntype User @db.table(\"users\") {\n    Id: int @db.primary\n    Name: string @require\n    Email: string @db.unique\n}\n\nfunc main() {\n    @sqlite.CreateSql(db.TableOf(metaof(User)))\n}\n```\n\n```output\nCREATE TABLE IF NOT EXISTS \"users\" (\"id\" INTEGER PRIMARY KEY, \"name\" TEXT NOT NULL, \"email\" TEXT UNIQUE)\n```",
           "symbols": [
             "CreateSql"
           ]
         },
         {
           "title": "Conn.Create",
-          "body": "Creates the table when it does not exist. It never changes an existing table.\n\n- `t` — the table.",
+          "body": "Creates the table when it does not exist. It never changes an existing table.\n\n- `t` — the table.\n\n### Example: Calling it at every start\n\nThe second time does nothing, and the data stays.\n\n```p21\nuse p21.db\nuse p21.json\nuse p21@npinto21-dev/sqlite@v0\n\ntype User @db.table(\"users\") {\n    Id: int @db.primary\n    Name: string @require\n    Email: string @db.unique\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    users := db.TableOf(metaof(User))\n    conn.Create(users)\n    conn.Insert(users, User{ Name: \"Nuno\", Email: \"nuno@example.com\" }.toObject())\n    conn.Create(users)\n    @len(conn.Select(users, \"\", []).Items)\n    conn.Close()\n}\n```\n\n```output\n1\n```",
           "symbols": [
             "Conn.Create"
           ]
         },
         {
           "title": "Conn.Insert",
-          "body": "Inserts a row and returns its identifier.\n\n- `t` — the table.\n- `v` — the object, from `toObject()` without a naming strategy. An integer primary key of 0 is chosen by SQLite.",
+          "body": "Inserts a row and returns its identifier.\n\n- `t` — the table.\n- `v` — the object, from `toObject()` without a naming strategy. An integer primary key of 0 is chosen by SQLite.\n\n### Example: Two users with the same email\n\n`@db.unique` makes the second one fail.\n\n```p21\nuse p21.db\nuse p21.json\nuse p21@npinto21-dev/sqlite@v0\n\ntype User @db.table(\"users\") {\n    Id: int @db.primary\n    Name: string @require\n    Email: string @db.unique\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    users := db.TableOf(metaof(User))\n    conn.Create(users)\n    @conn.Insert(users, User{ Name: \"Brigitte\", Email: \"b@example.com\" }.toObject())\n    _, err := conn.Insert(users, User{ Name: \"Paulo\", Email: \"b@example.com\" }.toObject())\n    @err\n    conn.Close()\n}\n```\n\n```output\n1\ndb: step: UNIQUE constraint failed: users.email\n```",
           "symbols": [
             "Conn.Insert"
           ]
         },
         {
           "title": "Conn.Update",
-          "body": "Updates the row with the primary key of the object. Returns 1, or 0 when there is none.\n\n- `t` — the table.\n- `v` — the object, from `toObject()` without a naming strategy.",
+          "body": "Updates the row with the primary key of the object. Returns 1, or 0 when there is none.\n\n- `t` — the table.\n- `v` — the object, from `toObject()` without a naming strategy.\n\n### Example: Changing the name of a user\n\nRead, change and write back.\n\n```p21\nuse p21.db\nuse p21.json\nuse p21@npinto21-dev/sqlite@v0\n\ntype User @db.table(\"users\") {\n    Id: int @db.primary\n    Name: string @require\n    Email: string @db.unique\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    users := db.TableOf(metaof(User))\n    conn.Create(users)\n    id := conn.Insert(users, User{ Name: \"Nuno\", Email: \"nuno@example.com\" }.toObject())\n\n    user := fromObject(User, conn.Find(users, db.Int(id)))\n    user.Name = \"Guilherme\"\n    @conn.Update(users, user.toObject())\n    @conn.Find(users, db.Int(id)).Get(\"Name\").Str()\n    conn.Close()\n}\n```\n\n```output\n1\nGuilherme\n```",
           "symbols": [
             "Conn.Update"
           ]
         },
         {
           "title": "Conn.Delete",
-          "body": "Deletes the row with this primary key. Returns 1, or 0 when there is none.\n\n- `t` — the table.\n- `id` — the primary key.",
+          "body": "Deletes the row with this primary key. Returns 1, or 0 when there is none.\n\n- `t` — the table.\n- `id` — the primary key.\n\n### Example: Removing twice\n\nThe second time there is nothing to remove.\n\n```p21\nuse p21.db\nuse p21.json\nuse p21@npinto21-dev/sqlite@v0\n\ntype User @db.table(\"users\") {\n    Id: int @db.primary\n    Name: string @require\n    Email: string @db.unique\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    users := db.TableOf(metaof(User))\n    conn.Create(users)\n    id := conn.Insert(users, User{ Name: \"Nuno\", Email: \"nuno@example.com\" }.toObject())\n    @conn.Delete(users, db.Int(id))\n    @conn.Delete(users, db.Int(id))\n    conn.Close()\n}\n```\n\n```output\n1\n0\n```",
           "symbols": [
             "Conn.Delete"
           ]
         },
         {
           "title": "Conn.Find",
-          "body": "The row with this primary key, or a JSON null when there is none.\n\n- `t` — the table.\n- `id` — the primary key.\n\n```p21\nfound := conn.Find(users, db.Int(7))\nif (found.IsNull()) { error(\"no such user\", \"notfound\") }\nuser := fromObject(User, found)\n```",
+          "body": "The row with this primary key, or a JSON null when there is none.\n\n- `t` — the table.\n- `id` — the primary key.\n\n### Example: A user that may not exist\n\nCheck for null before turning it into the type.\n\n```p21\nuse p21.db\nuse p21.json\nuse p21@npinto21-dev/sqlite@v0\n\ntype User @db.table(\"users\") {\n    Id: int @db.primary\n    Name: string @require\n    Email: string @db.unique\n}\n\nfunc greet(conn: sqlite.Conn, users: db.Table, id: int) {\n    found := conn.Find(users, db.Int(id))\n    if (found.IsNull()) {\n        @\"no user %id\"\n        return\n    }\n    user := fromObject(User, found)\n    @\"hello, %user.Name\"\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    users := db.TableOf(metaof(User))\n    conn.Create(users)\n    conn.Insert(users, User{ Name: \"Brigitte\", Email: \"b@example.com\" }.toObject())\n    greet(conn, users, 1)\n    greet(conn, users, 7)\n    conn.Close()\n}\n```\n\n```output\nhello, Brigitte\nno user 7\n```",
           "symbols": [
             "Conn.Find"
           ]
         },
         {
           "title": "Conn.Select",
-          "body": "The rows as a JSON array, for `fromObject(T[], ...)`.\n\n- `t` — the table.\n- `rest` — the SQL after the table name, such as `WHERE name = ? ORDER BY id`, or an empty text. Never put values in it.\n- `args` — the values, in order.\n\n```p21\nall := fromObject(User[], conn.Select(users, \"WHERE name LIKE ? ORDER BY id\", [db.Text(\"A%\")]))\n```",
+          "body": "The rows as a JSON array, for `fromObject(T[], ...)`.\n\n- `t` — the table.\n- `rest` — the SQL after the table name, such as `WHERE name = ? ORDER BY id`, or an empty text. Never put values in it.\n- `args` — the values, in order.\n\n### Example: The users with a certain letter\n\nThe result becomes an array of the type.\n\n```p21\nuse p21.db\nuse p21.json\nuse p21@npinto21-dev/sqlite@v0\n\ntype User @db.table(\"users\") {\n    Id: int @db.primary\n    Name: string @require\n    Email: string @db.unique\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    users := db.TableOf(metaof(User))\n    conn.Create(users)\n    for (name in [\"Vicente\", \"Paulo\", \"Brigitte\", \"Nuno\"]) {\n        conn.Insert(users, User{ Name: name, Email: name + \"@example.com\" }.toObject())\n    }\n    found := fromObject(User[], conn.Select(users, \"WHERE name LIKE ? ORDER BY name\", [db.Text(\"%%i%%\")]))\n    for (user in found) { @\"%user.Id %user.Name\" }\n    conn.Close()\n}\n```\n\n```output\n3 Brigitte\n1 Vicente\n```",
           "symbols": [
             "Conn.Select"
           ]
