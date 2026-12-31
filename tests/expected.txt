@@ -1,9 +1,9 @@
 CREATE TABLE IF NOT EXISTS "users" ("id" INTEGER PRIMARY KEY, "full_name" TEXT NOT NULL, "e_mail" TEXT UNIQUE, "balance" TEXT, "pts" REAL, "active" INTEGER, "tags" TEXT, "home" TEXT)
 ids 1 7
-1 Ana ana@x.pt 10.10 1.5 true ["a", "b"] Rua "A" temp=0
+1 Brigitte brigitte@x.pt 10.10 1.5 true ["a", "b"] Rua "A" temp=0
 updated 1
-7 Rui'; DROP TABLE users; -- 10.10 true
-1 Ana 0.30 false
+7 Nuno'; DROP TABLE users; -- 10.10 true
+1 Brigitte 0.30 false
 deleted 1 0
 missing is null: true
 table users: the object has no field Id (use toObject() without a strategy)

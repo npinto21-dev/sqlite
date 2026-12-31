@@ -58,7 +58,7 @@
         },
         {
           "title": "Conn.Exec",
-          "body": "Runs a statement and returns the number of rows changed.\n\n- `sql` — the statement, with `?` in the place of each value.\n- `args` — the values, in order.\n\n```p21\nchanged := conn.Exec(\"UPDATE users SET name = ? WHERE id = ?\", [db.Text(\"Ana\"), db.Int(1)])\n```",
+          "body": "Runs a statement and returns the number of rows changed.\n\n- `sql` — the statement, with `?` in the place of each value.\n- `args` — the values, in order.\n\n```p21\nchanged := conn.Exec(\"UPDATE users SET name = ? WHERE id = ?\", [db.Text(\"Brigitte\"), db.Int(1)])\n```",
           "symbols": [
             "Conn.Exec"
           ]
@@ -95,7 +95,7 @@
         },
         {
           "title": "Conn.Prepare",
-          "body": "Analyses a statement once, to run it many times.\n\n- `sql` — the statement, with `?` in the place of each value.\n\n```p21\ninsert := conn.Prepare(\"INSERT INTO users (name) VALUES (?)\")\nfor (name in [\"Ana\", \"Rui\"]) { insert.Exec([db.Text(name)]) }\ninsert.Close()\n```",
+          "body": "Analyses a statement once, to run it many times.\n\n- `sql` — the statement, with `?` in the place of each value.\n\n```p21\ninsert := conn.Prepare(\"INSERT INTO users (name) VALUES (?)\")\nfor (name in [\"Brigitte\", \"Nuno\"]) { insert.Exec([db.Text(name)]) }\ninsert.Close()\n```",
           "symbols": [
             "Conn.Prepare"
           ]
@@ -137,7 +137,7 @@
       "sections": [
         {
           "title": "",
-          "body": "`db.TableOf(metaof(T))` describes a table from the annotations of a type, and the\nfunctions below use that description. A decimal is stored as text, so SQL compares it\nas text. There are no migrations and no keys with several columns.\n\n```p21\nuse p21.db\nuse p21.json\nuse p21@npinto21-dev/sqlite@v0\n\ntype User @db.table(\"users\") {\n    Id: int @db.primary\n    Name: string @require\n    Email: string @db.unique\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    users := db.TableOf(metaof(User))\n    conn.Create(users)\n    id := conn.Insert(users, User{ Name: \"Ana\", Email: \"ana@example.com\" }.toObject())\n    ana := fromObject(User, conn.Find(users, db.Int(id)))\n    @ana.Name\n    conn.Close()\n}\n```",
+          "body": "`db.TableOf(metaof(T))` describes a table from the annotations of a type, and the\nfunctions below use that description. A decimal is stored as text, so SQL compares it\nas text. There are no migrations and no keys with several columns.\n\n```p21\nuse p21.db\nuse p21.json\nuse p21@npinto21-dev/sqlite@v0\n\ntype User @db.table(\"users\") {\n    Id: int @db.primary\n    Name: string @require\n    Email: string @db.unique\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    users := db.TableOf(metaof(User))\n    conn.Create(users)\n    id := conn.Insert(users, User{ Name: \"Brigitte\", Email: \"brigitte@example.com\" }.toObject())\n    brigitte := fromObject(User, conn.Find(users, db.Int(id)))\n    @brigitte.Name\n    conn.Close()\n}\n```",
           "symbols": []
         },
         {

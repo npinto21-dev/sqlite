@@ -101,7 +101,7 @@ Runs a statement and returns the number of rows changed.
 - `args` — the values, in order.
 
 ```p21
-changed := conn.Exec("UPDATE users SET name = ? WHERE id = ?", [db.Text("Ana"), db.Int(1)])
+changed := conn.Exec("UPDATE users SET name = ? WHERE id = ?", [db.Text("Brigitte"), db.Int(1)])
 ```
 
 ### Conn.LastInsertId
@@ -160,7 +160,7 @@ Analyses a statement once, to run it many times.
 
 ```p21
 insert := conn.Prepare("INSERT INTO users (name) VALUES (?)")
-for (name in ["Ana", "Rui"]) { insert.Exec([db.Text(name)]) }
+for (name in ["Brigitte", "Nuno"]) { insert.Exec([db.Text(name)]) }
 insert.Close()
 ```
 
@@ -221,9 +221,9 @@ func main() {
     conn := sqlite.Open(":memory:")
     users := db.TableOf(metaof(User))
     conn.Create(users)
-    id := conn.Insert(users, User{ Name: "Ana", Email: "ana@example.com" }.toObject())
-    ana := fromObject(User, conn.Find(users, db.Int(id)))
-    @ana.Name
+    id := conn.Insert(users, User{ Name: "Brigitte", Email: "brigitte@example.com" }.toObject())
+    brigitte := fromObject(User, conn.Find(users, db.Int(id)))
+    @brigitte.Name
     conn.Close()
 }
 ```

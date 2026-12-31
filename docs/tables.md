@@ -21,9 +21,9 @@ func main() {
     conn := sqlite.Open(":memory:")
     users := db.TableOf(metaof(User))
     conn.Create(users)
-    id := conn.Insert(users, User{ Name: "Ana", Email: "ana@example.com" }.toObject())
-    ana := fromObject(User, conn.Find(users, db.Int(id)))
-    @ana.Name
+    id := conn.Insert(users, User{ Name: "Brigitte", Email: "brigitte@example.com" }.toObject())
+    brigitte := fromObject(User, conn.Find(users, db.Int(id)))
+    @brigitte.Name
     conn.Close()
 }
 ```

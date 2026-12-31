@@ -26,12 +26,12 @@ conn := sqlite.Open(":memory:")
     @sqlite.CreateSql(users)
     conn.Create(users)
     conn.Create(users)
-    u := User{ FullName: "Ana", Email: "ana@x.pt", Balance: 10.10m, Score: 1.5, Active: true, Tags: ["a", "b"], Temp: 9 }
+    u := User{ FullName: "Brigitte", Email: "brigitte@x.pt", Balance: 10.10m, Score: 1.5, Active: true, Tags: ["a", "b"], Temp: 9 }
     u.Home.Street = "Rua \"A\""
     id := conn.Insert(users, u.toObject())
     u.Id = 7
-    u.Email = "rui@x.pt"
-    u.FullName = "Rui'; DROP TABLE users; --"
+    u.Email = "nuno@x.pt"
+    u.FullName = "Nuno'; DROP TABLE users; --"
     @"ids %id %1", conn.Insert(users, u.toObject())
     a := fromObject(User, conn.Find(users, db.Int(1)))
     @"%a.Id %a.FullName %a.Email %a.Balance %a.Score %a.Active %1 %a.Home.Street temp=%a.Temp", a.Tags
