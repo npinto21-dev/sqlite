@@ -1,4 +1,4 @@
-package sqlite@0.1
+package sqlite@0.2
 
 use p21.db
 use p21.bytes
@@ -8,11 +8,36 @@ type Stmt {
     st: *void
 }
 
+// Whether only spaces, semicolons and comments are left.
+func is_blank(rest: *u8) : bool {
+    i := 0
+    while (rest[i] != 0) {
+        b := rest[i]
+        if (b == 59 or b == 32 or (b >= 9 and b <= 13)) {
+            i++
+        } else if (b == 45 and rest[i + 1] == 45) {
+            while (rest[i] != 0 and rest[i] != 10) { i++ }
+        } else if (b == 47 and rest[i + 1] == 42) {
+            i += 2
+            while (rest[i] != 0 and not (rest[i] == 42 and rest[i + 1] == 47)) { i++ }
+            if (rest[i] != 0) { i += 2 }
+        } else {
+            return false
+        }
+    }
+    return true
+}
+
 func (c: Conn) Prepare(sql: string) : Stmt {
-    out := alloc(int, 1)
-    rc := sqlite3_prepare_v2(c.h, sql, -1, out, null)
+    out := alloc(int, 2)
+    rc := sqlite3_prepare_v2(c.h, sql, -1, out, (out + 1)#*void)
     st := (*out)#*void
+    single := rc != 0 or is_blank(out[1]#*u8)
     free(out)
+    if (not single) {
+        sqlite3_finalize(st)
+        error("prepare: only one statement is accepted; Script runs several", "db")
+    }
     if (rc != 0) {
         _, err := c.fail("prepare")
         error(err)
@@ -44,7 +69,13 @@ func (s: Stmt) column(i: int) : db.Value {
     t := sqlite3_column_type(s.st, i)
     if (t == db.INTEGER) { return db.Int(sqlite3_column_int64(s.st, i)) }
     if (t == db.FLOAT) { return db.Float(sqlite3_column_double(s.st, i)) }
-    if (t == db.TEXT) { return db.Text(sqlite3_column_text(s.st, i)) }
+    if (t == db.TEXT) {
+        text := sqlite3_column_text(s.st, i)
+        n := sqlite3_column_bytes(s.st, i)#int
+        // A C string ends at the first NUL, and the text may go on after it.
+        if (len(text) != n) { text = bytes.FromPtr(sqlite3_column_blob(s.st, i), n)#string }
+        return db.Text(text)
+    }
     if (t == db.BLOB) {
         n := sqlite3_column_bytes(s.st, i)#int
         if (n == 0) { return db.Blob([]) }

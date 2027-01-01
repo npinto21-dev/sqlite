@@ -164,6 +164,8 @@ Nuno is number 2
 
 Start, keep and undo a transaction. A connection has one transaction at a time.
 
+[Conn.Tx](#conntx) does the three, also when something goes wrong. Use these only when it does not serve.
+
 ### Example: Moving money, or nothing at all
 
 The account 2 does not accept more than 100. When it refuses, the money goes back to the account 1.
@@ -206,6 +208,73 @@ account 2: 70
 step: CHECK constraint failed: balance <= 100
 account 1: 70
 account 2: 70
+```
+
+## Conn.Tx
+
+Runs a function in a transaction: keeps the changes when it ends, and undoes them all when it gives an error or ends in a
+[panic](https://lang.pinto21.dev/doc/language/errors#panics). The error comes back to who called, and the panic goes on.
+
+It takes the right to write at the start, so it fails at once, with the kind `busy`, if another program is writing.
+
+- `f` — what to do. Inside it, do not wait for the network or for another task: while it waits, the changes of other tasks in
+  the same connection would enter this transaction.
+
+### Example: An order that is all or nothing
+
+The second order asks for a product twice, which the table does not accept. Nothing of it stays.
+
+```p21
+use p21.db
+use p21@npinto21-dev/sqlite@v0
+
+func order(conn: sqlite.Conn, number: int, products: string[]) {
+    _, err := conn.Tx(func() {
+        for (product in products) {
+            _, refused := conn.Exec("INSERT INTO lines VALUES (?, ?)", [db.Int(number), db.Text(product)])
+            if (refused != null) { error(refused) }
+        }
+    })
+    if (err != null) { error(err) }
+}
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    conn.Exec("CREATE TABLE lines (number INTEGER, product TEXT, UNIQUE (number, product))", [])
+    order(conn, 1, ["pen", "paper"])
+    _, err := order(conn, 2, ["ink", "pen", "pen"])
+    @err.kind
+    @conn.Query("SELECT count(*) FROM lines", []).Rows[0][0].Int()
+    conn.Close()
+}
+```
+
+```output
+conflict
+2
+```
+
+## Conn.Script
+
+Runs several statements, separated by semicolons. The other functions accept only one.
+
+- `sql` — the statements. They have no parameters: never put in it a value that came from outside.
+
+When one fails, the ones before it stay. To undo them too, call it inside [Conn.Tx](#conntx).
+
+```p21
+use p21@npinto21-dev/sqlite@v0
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    conn.Script("CREATE TABLE a (x INT); CREATE TABLE b (x INT);")
+    @conn.Query("SELECT count(*) FROM sqlite_master", []).Rows[0][0].Int()
+    conn.Close()
+}
+```
+
+```output
+2
 ```
 
 ## Conn.Close
@@ -402,3 +471,60 @@ func main() {
 ```output
 0
 ```
+
+## Migration
+
+One step in the history of a database.
+
+- `Name` — to recognise it in errors and in the table `schema_migration`.
+- `Sql` — what it does. It can have several statements.
+
+## Conn.Migrate
+
+Brings the database to the current form. Runs the steps that it does not have yet, and gives how many they were.
+
+- `steps` — all of them, from the first ever. Add new ones at the end, and never change one that was already used.
+
+They run in one transaction: if one fails, the database stays as it was. What was done is in the table `schema_migration`. It
+gives an error of the kind `migration` when a step fails, when an old one was changed, and when the database has more steps than
+the program, which happens with an old version of the program.
+
+### Example: A column that came later
+
+The second call is the next version of the program, with one more step.
+
+```p21
+use p21@npinto21-dev/sqlite@v0
+
+func main() {
+    conn := sqlite.Open(":memory:")
+    steps := [sqlite.Migration{ Name: "users", Sql: "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)" }]
+    @conn.Migrate(steps)
+    steps.push(sqlite.Migration{ Name: "email", Sql: "ALTER TABLE users ADD COLUMN email TEXT" })
+    @conn.Migrate(steps)
+    @conn.Migrate(steps)
+    steps[0].Sql = "CREATE TABLE people (id INTEGER PRIMARY KEY)"
+    _, err := conn.Migrate(steps)
+    @err.message
+    conn.Close()
+}
+```
+
+```output
+1
+1
+0
+the migration "users" was changed after it was applied
+```
+
+## Errors
+
+The kind of an error says what to do about it:
+
+| Kind | Means |
+|---|---|
+| `conflict` | the value already exists, in a primary key or `UNIQUE` |
+| `constraint` | another rule refused it: `NOT NULL`, `CHECK`, a foreign key |
+| `busy` | another program is writing. `PRAGMA busy_timeout` says how long to wait before it |
+| `migration` | the database and the steps do not agree |
+| `db` | anything else, such as a mistake in the SQL |

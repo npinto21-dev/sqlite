@@ -1,0 +1,39 @@
+package sqlite@0.2
+
+use p21.db
+use p21.time
+
+type Migration {
+    Name: string
+    Sql: string
+}
+
+const _HISTORY := "CREATE TABLE IF NOT EXISTS schema_migration (number INTEGER PRIMARY KEY, name TEXT NOT NULL, sql TEXT NOT NULL, applied_at INTEGER NOT NULL)"
+
+func (c: Conn) Migrate(steps: Migration[]) : int {
+    applied := 0
+    _, err := c.Tx(func() {
+        _, made := c.Exec(_HISTORY, [])
+        if (made != null) { error(made) }
+        done, unread := c.Query("SELECT name, sql FROM schema_migration ORDER BY number", [])
+        if (unread != null) { error(unread) }
+        if (len(done.Rows) > len(steps)) {
+            error($"the database has %1 migrations and the program only %2", len(done.Rows), len(steps), "migration")
+        }
+        for (i, row in done.Rows) {
+            if (row[0].Str() != steps[i].Name or row[1].Str() != steps[i].Sql) {
+                error($"the migration \"%1\" was changed after it was applied", row[0].Str(), "migration")
+            }
+        }
+        for (i := len(done.Rows); i < len(steps); i++) {
+            _, failed := c.Script(steps[i].Sql)
+            if (failed != null) { error($"migration \"%1\": %2", steps[i].Name, failed.message, "migration") }
+            row := [db.Int(i + 1), db.Text(steps[i].Name), db.Text(steps[i].Sql), db.Int(time.NowMs())]
+            _, lost := c.Exec("INSERT INTO schema_migration VALUES (?, ?, ?, ?)", row)
+            if (lost != null) { error(lost) }
+            applied++
+        }
+    })
+    if (err != null) { error(err) }
+    return applied
+}

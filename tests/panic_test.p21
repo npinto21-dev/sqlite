@@ -1,0 +1,21 @@
+use p21.async
+use p21l.sqlite
+
+func outside(i: int) : int {
+    items : int[] = [1]
+    return items[i]
+}
+
+c := sqlite.Open(":memory:")
+c.Exec("CREATE TABLE t (a INT)", [])
+why := async.Protect(func() {
+    c.Tx(func() {
+        c.Exec("INSERT INTO t VALUES (1)", [])
+        @outside(5)
+    })
+})
+@"panic: %why"
+@"undone: %1", c.Query("SELECT count(*) FROM t", []).Rows[0][0].Int() == 0
+c.Tx(func() { c.Exec("INSERT INTO t VALUES (2)", []) })
+@"goes on: %1", c.Query("SELECT count(*) FROM t", []).Rows[0][0].Int()
+c.Close()

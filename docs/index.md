@@ -33,7 +33,7 @@ p21c run main.p21
 2 pen
 ```
 
-Errors have the kind `db` and the message of SQLite.
+Errors have the message of SQLite, and a [kind](connection.md#errors) such as `conflict` or `busy`.
 
 Every call blocks the whole program until SQLite answers. That suits tools, tests and
 local data; a service with many simultaneous requests is better served by a database

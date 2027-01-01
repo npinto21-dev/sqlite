@@ -1,4 +1,4 @@
-package sqlite@0.1
+package sqlite@0.2
 
 use p21.db
 use p21.str

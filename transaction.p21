@@ -1,0 +1,29 @@
+package sqlite@0.2
+
+use p21.async
+
+func (c: Conn) Tx(f: func()) {
+    _, begun := c.Exec("BEGIN IMMEDIATE", [])
+    if (begun != null) { error(begun) }
+    failed : Error = null
+    broken := async.Protect(func() {
+        _, err := f()
+        if (err != null) { failed = err }
+    })
+    if (broken == "" and failed == null) {
+        _, err := c.Exec("COMMIT", [])
+        if (err == null) { return }
+        failed = err
+    }
+    // SQLite itself may have ended the transaction, and then there is nothing to undo.
+    c.Exec("ROLLBACK", []) else { }
+    if (broken != "") { panic(broken) }
+    error(failed)
+}
+
+func (c: Conn) Script(sql: string) {
+    if (sqlite3_exec(c.h, sql, null, null, null) != 0) {
+        _, err := c.fail("script")
+        error(err)
+    }
+}

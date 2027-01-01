@@ -133,7 +133,7 @@ func main() {
 
 ```output
 1
-db: step: UNIQUE constraint failed: users.email
+conflict: step: UNIQUE constraint failed: users.email
 ```
 
 ## Conn.Update

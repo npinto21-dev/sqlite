@@ -27,4 +27,21 @@ syntax error: db | prepare: near "SELEC": syntax error
 constraint: step: NOT NULL constraint failed: produtos.nome
 params: statement expects 2 parameter(s), got 1
 open: db
+tx: 1
+tx error: invalid no, 1
+nested: step: cannot start a transaction within a transaction
+ended inside: step: cannot commit - no transaction is active
+still works: 2
+kinds: conflict
+kinds: constraint
+two statements: prepare: only one statement is accepted; Script runs several, 2
+blank end: 0
+script: script: no such table: nowhere
+nul: true 4
+migrate: 1 0
+broken: migration migration "more": script: table a already exists, 0
+fixed: 1
+changed: the migration "start" was changed after it was applied
+old program: the database has 2 migrations and the program only 0
+busy: busy
 p21: live strings at exit: 0, live arrays: 0, live objects: 0

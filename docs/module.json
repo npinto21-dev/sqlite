@@ -2,15 +2,17 @@
   "schema": 1,
   "module": {
     "name": "sqlite",
-    "version": "0.1",
+    "version": "0.2",
     "imports": [
       "p21.db",
       "p21.meta",
       "p21.json",
+      "p21.time",
       "p21.bytes",
-      "p21.str"
+      "p21.str",
+      "p21.async"
     ],
-    "interface": "8510e16284fc16ab"
+    "interface": "baf6ef8e1a2c86e3"
   },
   "topics": [
     {
@@ -20,7 +22,7 @@
       "sections": [
         {
           "title": "",
-          "body": "`sqlite` opens SQLite databases. Values, results and table descriptions come from\n`p21.db`, in the standard library, and are the same for every database package.\n\nAdd the import, then run `p21c mod tidy .` to download the package and pin its\nversion in `p21.lock`. SQLite itself is the library of the system: included in macOS;\nin Debian, `libsqlite3-dev` to build and `libsqlite3-0` to run.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc main() {\n    conn := sqlite.Open(\"shop.db\")\n    conn.Exec(\"CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, name TEXT)\", [])\n    conn.Exec(\"INSERT INTO items (name) VALUES (?)\", [db.Text(\"pen\")])\n    for (row in conn.Query(\"SELECT id, name FROM items\", []).Rows) { @\"%1 %2\", row[0].Int(), row[1].Str() }\n    conn.Close()\n}\n```\n\n```sh\np21c run main.p21\np21c run main.p21\n```\n\n```output\n1 pen\n1 pen\n2 pen\n```\n\nErrors have the kind `db` and the message of SQLite.\n\nEvery call blocks the whole program until SQLite answers. That suits tools, tests and\nlocal data; a service with many simultaneous requests is better served by a database\nserver.\n\nThe examples of this documentation are complete. To try one, save it as `main.p21` in an empty folder and run\n`p21c mod tidy .` once. Then use the commands below it, or `p21c run main.p21` when there are none. A line that ends in `&` leaves the program running: wait for it to start before the next line, and\nstop it with `kill %1`.",
+          "body": "`sqlite` opens SQLite databases. Values, results and table descriptions come from\n`p21.db`, in the standard library, and are the same for every database package.\n\nAdd the import, then run `p21c mod tidy .` to download the package and pin its\nversion in `p21.lock`. SQLite itself is the library of the system: included in macOS;\nin Debian, `libsqlite3-dev` to build and `libsqlite3-0` to run.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc main() {\n    conn := sqlite.Open(\"shop.db\")\n    conn.Exec(\"CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, name TEXT)\", [])\n    conn.Exec(\"INSERT INTO items (name) VALUES (?)\", [db.Text(\"pen\")])\n    for (row in conn.Query(\"SELECT id, name FROM items\", []).Rows) { @\"%1 %2\", row[0].Int(), row[1].Str() }\n    conn.Close()\n}\n```\n\n```sh\np21c run main.p21\np21c run main.p21\n```\n\n```output\n1 pen\n1 pen\n2 pen\n```\n\nErrors have the message of SQLite, and a [kind](connection.md#errors) such as `conflict` or `busy`.\n\nEvery call blocks the whole program until SQLite answers. That suits tools, tests and\nlocal data; a service with many simultaneous requests is better served by a database\nserver.\n\nThe examples of this documentation are complete. To try one, save it as `main.p21` in an empty folder and run\n`p21c mod tidy .` once. Then use the commands below it, or `p21c run main.p21` when there are none. A line that ends in `&` leaves the program running: wait for it to start before the next line, and\nstop it with `kill %1`.",
           "symbols": []
         },
         {
@@ -72,11 +74,25 @@
         },
         {
           "title": "Conn.Begin, Conn.Commit, Conn.Rollback",
-          "body": "Start, keep and undo a transaction. A connection has one transaction at a time.\n\n### Example: Moving money, or nothing at all\n\nThe account 2 does not accept more than 100. When it refuses, the money goes back to the account 1.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc move(conn: sqlite.Conn, amount: int) {\n    conn.Begin()\n    conn.Exec(\"UPDATE accounts SET balance = balance - ? WHERE id = 1\", [db.Int(amount)])\n    _, err := conn.Exec(\"UPDATE accounts SET balance = balance + ? WHERE id = 2\", [db.Int(amount)])\n    if (err != null) {\n        conn.Rollback()\n        error(err)\n    }\n    conn.Commit()\n}\n\nfunc show(conn: sqlite.Conn) {\n    for (row in conn.Query(\"SELECT id, balance FROM accounts\", []).Rows) { @\"account %1: %2\", row[0].Int(), row[1].Int() }\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    conn.Exec(\"CREATE TABLE accounts (id INTEGER PRIMARY KEY, balance INTEGER CHECK (balance <= 100))\", [])\n    conn.Exec(\"INSERT INTO accounts VALUES (1, 90), (2, 50)\", [])\n    move(conn, 20)\n    show(conn)\n    _, err := move(conn, 60)\n    @err.message\n    show(conn)\n    conn.Close()\n}\n```\n\n```output\naccount 1: 70\naccount 2: 70\nstep: CHECK constraint failed: balance <= 100\naccount 1: 70\naccount 2: 70\n```",
+          "body": "Start, keep and undo a transaction. A connection has one transaction at a time.\n\n[Conn.Tx](#conntx) does the three, also when something goes wrong. Use these only when it does not serve.\n\n### Example: Moving money, or nothing at all\n\nThe account 2 does not accept more than 100. When it refuses, the money goes back to the account 1.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc move(conn: sqlite.Conn, amount: int) {\n    conn.Begin()\n    conn.Exec(\"UPDATE accounts SET balance = balance - ? WHERE id = 1\", [db.Int(amount)])\n    _, err := conn.Exec(\"UPDATE accounts SET balance = balance + ? WHERE id = 2\", [db.Int(amount)])\n    if (err != null) {\n        conn.Rollback()\n        error(err)\n    }\n    conn.Commit()\n}\n\nfunc show(conn: sqlite.Conn) {\n    for (row in conn.Query(\"SELECT id, balance FROM accounts\", []).Rows) { @\"account %1: %2\", row[0].Int(), row[1].Int() }\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    conn.Exec(\"CREATE TABLE accounts (id INTEGER PRIMARY KEY, balance INTEGER CHECK (balance <= 100))\", [])\n    conn.Exec(\"INSERT INTO accounts VALUES (1, 90), (2, 50)\", [])\n    move(conn, 20)\n    show(conn)\n    _, err := move(conn, 60)\n    @err.message\n    show(conn)\n    conn.Close()\n}\n```\n\n```output\naccount 1: 70\naccount 2: 70\nstep: CHECK constraint failed: balance <= 100\naccount 1: 70\naccount 2: 70\n```",
           "symbols": [
             "Conn.Begin",
             "Conn.Commit",
             "Conn.Rollback"
+          ]
+        },
+        {
+          "title": "Conn.Tx",
+          "body": "Runs a function in a transaction: keeps the changes when it ends, and undoes them all when it gives an error or ends in a\n[panic](https://lang.pinto21.dev/doc/language/errors#panics). The error comes back to who called, and the panic goes on.\n\nIt takes the right to write at the start, so it fails at once, with the kind `busy`, if another program is writing.\n\n- `f` — what to do. Inside it, do not wait for the network or for another task: while it waits, the changes of other tasks in\n  the same connection would enter this transaction.\n\n### Example: An order that is all or nothing\n\nThe second order asks for a product twice, which the table does not accept. Nothing of it stays.\n\n```p21\nuse p21.db\nuse p21@npinto21-dev/sqlite@v0\n\nfunc order(conn: sqlite.Conn, number: int, products: string[]) {\n    _, err := conn.Tx(func() {\n        for (product in products) {\n            _, refused := conn.Exec(\"INSERT INTO lines VALUES (?, ?)\", [db.Int(number), db.Text(product)])\n            if (refused != null) { error(refused) }\n        }\n    })\n    if (err != null) { error(err) }\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    conn.Exec(\"CREATE TABLE lines (number INTEGER, product TEXT, UNIQUE (number, product))\", [])\n    order(conn, 1, [\"pen\", \"paper\"])\n    _, err := order(conn, 2, [\"ink\", \"pen\", \"pen\"])\n    @err.kind\n    @conn.Query(\"SELECT count(*) FROM lines\", []).Rows[0][0].Int()\n    conn.Close()\n}\n```\n\n```output\nconflict\n2\n```",
+          "symbols": [
+            "Conn.Tx"
+          ]
+        },
+        {
+          "title": "Conn.Script",
+          "body": "Runs several statements, separated by semicolons. The other functions accept only one.\n\n- `sql` — the statements. They have no parameters: never put in it a value that came from outside.\n\nWhen one fails, the ones before it stay. To undo them too, call it inside [Conn.Tx](#conntx).\n\n```p21\nuse p21@npinto21-dev/sqlite@v0\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    conn.Script(\"CREATE TABLE a (x INT); CREATE TABLE b (x INT);\")\n    @conn.Query(\"SELECT count(*) FROM sqlite_master\", []).Rows[0][0].Int()\n    conn.Close()\n}\n```\n\n```output\n2\n```",
+          "symbols": [
+            "Conn.Script"
           ]
         },
         {
@@ -127,6 +143,25 @@
           "symbols": [
             "Stmt.Close"
           ]
+        },
+        {
+          "title": "Migration",
+          "body": "One step in the history of a database.\n\n- `Name` — to recognise it in errors and in the table `schema_migration`.\n- `Sql` — what it does. It can have several statements.",
+          "symbols": [
+            "Migration"
+          ]
+        },
+        {
+          "title": "Conn.Migrate",
+          "body": "Brings the database to the current form. Runs the steps that it does not have yet, and gives how many they were.\n\n- `steps` — all of them, from the first ever. Add new ones at the end, and never change one that was already used.\n\nThey run in one transaction: if one fails, the database stays as it was. What was done is in the table `schema_migration`. It\ngives an error of the kind `migration` when a step fails, when an old one was changed, and when the database has more steps than\nthe program, which happens with an old version of the program.\n\n### Example: A column that came later\n\nThe second call is the next version of the program, with one more step.\n\n```p21\nuse p21@npinto21-dev/sqlite@v0\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    steps := [sqlite.Migration{ Name: \"users\", Sql: \"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)\" }]\n    @conn.Migrate(steps)\n    steps.push(sqlite.Migration{ Name: \"email\", Sql: \"ALTER TABLE users ADD COLUMN email TEXT\" })\n    @conn.Migrate(steps)\n    @conn.Migrate(steps)\n    steps[0].Sql = \"CREATE TABLE people (id INTEGER PRIMARY KEY)\"\n    _, err := conn.Migrate(steps)\n    @err.message\n    conn.Close()\n}\n```\n\n```output\n1\n1\n0\nthe migration \"users\" was changed after it was applied\n```",
+          "symbols": [
+            "Conn.Migrate"
+          ]
+        },
+        {
+          "title": "Errors",
+          "body": "The kind of an error says what to do about it:\n\n| Kind | Means |\n|---|---|\n| `conflict` | the value already exists, in a primary key or `UNIQUE` |\n| `constraint` | another rule refused it: `NOT NULL`, `CHECK`, a foreign key |\n| `busy` | another program is writing. `PRAGMA busy_timeout` says how long to wait before it |\n| `migration` | the database and the steps do not agree |\n| `db` | anything else, such as a mistake in the SQL |",
+          "symbols": []
         }
       ]
     },
@@ -156,7 +191,7 @@
         },
         {
           "title": "Conn.Insert",
-          "body": "Inserts a row and returns its identifier.\n\n- `t` — the table.\n- `v` — the object, from `toObject()` without a naming strategy. An integer primary key of 0 is chosen by SQLite.\n\n### Example: Two users with the same email\n\n`@db.unique` makes the second one fail.\n\n```p21\nuse p21.db\nuse p21.json\nuse p21@npinto21-dev/sqlite@v0\n\ntype User @db.table(\"users\") {\n    Id: int @db.primary\n    Name: string @require\n    Email: string @db.unique\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    users := db.TableOf(metaof(User))\n    conn.Create(users)\n    @conn.Insert(users, User{ Name: \"Brigitte\", Email: \"b@example.com\" }.toObject())\n    _, err := conn.Insert(users, User{ Name: \"Paulo\", Email: \"b@example.com\" }.toObject())\n    @err\n    conn.Close()\n}\n```\n\n```output\n1\ndb: step: UNIQUE constraint failed: users.email\n```",
+          "body": "Inserts a row and returns its identifier.\n\n- `t` — the table.\n- `v` — the object, from `toObject()` without a naming strategy. An integer primary key of 0 is chosen by SQLite.\n\n### Example: Two users with the same email\n\n`@db.unique` makes the second one fail.\n\n```p21\nuse p21.db\nuse p21.json\nuse p21@npinto21-dev/sqlite@v0\n\ntype User @db.table(\"users\") {\n    Id: int @db.primary\n    Name: string @require\n    Email: string @db.unique\n}\n\nfunc main() {\n    conn := sqlite.Open(\":memory:\")\n    users := db.TableOf(metaof(User))\n    conn.Create(users)\n    @conn.Insert(users, User{ Name: \"Brigitte\", Email: \"b@example.com\" }.toObject())\n    _, err := conn.Insert(users, User{ Name: \"Paulo\", Email: \"b@example.com\" }.toObject())\n    @err\n    conn.Close()\n}\n```\n\n```output\n1\nconflict: step: UNIQUE constraint failed: users.email\n```",
           "symbols": [
             "Conn.Insert"
           ]
@@ -198,6 +233,16 @@
       "kind": "type",
       "signature": "type Conn { }",
       "members": [],
+      "topic": "connection"
+    },
+    {
+      "name": "Migration",
+      "kind": "type",
+      "signature": "type Migration {\n    Name: string\n    Sql: string\n}",
+      "members": [
+        "Name",
+        "Sql"
+      ],
       "topic": "connection"
     },
     {
@@ -285,6 +330,15 @@
       "kind": "method",
       "signature": "func (Conn) Rollback()",
       "members": [],
+      "topic": "connection"
+    },
+    {
+      "name": "Conn.Migrate",
+      "kind": "method",
+      "signature": "func (Conn) Migrate(steps: Migration[]) : int",
+      "members": [
+        "steps"
+      ],
       "topic": "connection"
     },
     {
@@ -380,10 +434,34 @@
         "id"
       ],
       "topic": "tables"
+    },
+    {
+      "name": "Conn.Tx",
+      "kind": "method",
+      "signature": "func (Conn) Tx(f: func())",
+      "members": [
+        "f"
+      ],
+      "topic": "connection"
+    },
+    {
+      "name": "Conn.Script",
+      "kind": "method",
+      "signature": "func (Conn) Script(sql: string)",
+      "members": [
+        "sql"
+      ],
+      "topic": "connection"
     }
   ],
   "settings": [],
   "changes": [
+    {
+      "version": "0.2",
+      "items": [
+        "0.2.0: - `Tx` runs a function in a transaction, and undoes it after an error or a panic. - `Script` runs several statements, and `Migrate` keeps the database in the current form. - Errors have the kinds `conflict`, `constraint` and `busy`. They were all `db`: **code that looks for `db` in those cases must change**. - `Query`, `Exec` and `Prepare` refuse a second statement. It was ignored in silence. - Text with a NUL character is read whole. It was cut there."
+      ]
+    },
     {
       "version": "0.1",
       "items": [

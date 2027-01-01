@@ -100,3 +100,78 @@ _, e3 := conn.Query("SELECT ? + ?", [db.Int(1)])
 _, e4 := sqlite.Open("/nao/existe/x.db")
 @"open: %1", e4.kind
 conn.Close()
+
+func size(c: sqlite.Conn) : int { return c.Query("SELECT count(*) FROM t", []).Rows[0][0].Int() }
+
+func transactions() {
+    c := sqlite.Open(":memory:")
+    c.Script("CREATE TABLE t (a INTEGER UNIQUE, b TEXT CHECK (b <> '')); -- one\n CREATE TABLE u (a INT); /* two */")
+    c.Tx(func() { c.Exec("INSERT INTO t VALUES (1, 'x')", []) })
+    @"tx: %1", size(c)
+    _, e1 := c.Tx(func() {
+        c.Exec("INSERT INTO t VALUES (2, 'x')", [])
+        error("no", "invalid")
+    })
+    @"tx error: %e1.kind %e1.message, %1", size(c)
+    _, e2 := c.Tx(func() {
+        _, inner := c.Tx(func() { })
+        if (inner != null) { error(inner) }
+    })
+    @"nested: %e2.message"
+    _, e3 := c.Tx(func() {
+        c.Exec("INSERT INTO t VALUES (4, 'x')", [])
+        c.Exec("COMMIT", [])
+    })
+    @"ended inside: %e3.message"
+    c.Exec("DELETE FROM t WHERE a = 4", [])
+    c.Tx(func() { c.Exec("INSERT INTO t VALUES (5, 'x')", []) })
+    @"still works: %1", size(c)
+    _, e4 := c.Exec("INSERT INTO t VALUES (1, 'x')", [])
+    @"kinds: %e4.kind"
+    _, e5 := c.Exec("INSERT INTO t VALUES (9, '')", [])
+    @"kinds: %e5.kind"
+    _, e6 := c.Exec("DELETE FROM t; DELETE FROM u", [])
+    @"two statements: %e6.message, %1", size(c)
+    @"blank end: %1", c.Exec("DELETE FROM u; -- nothing ; else\n /* or ; here */ ; ", [])
+    _, e7 := c.Script("INSERT INTO u VALUES (1); INSERT INTO nowhere VALUES (1)")
+    @"script: %e7.message"
+    nul := "a\0é"
+    c.Exec("UPDATE t SET b = ? WHERE a = 1", [db.Text(nul)])
+    back := c.Query("SELECT b, length(CAST(b AS BLOB)) FROM t WHERE a = 1", []).Rows[0]
+    @"nul: %1 %2", back[0].Str() == nul, back[1].Int()
+    c.Close()
+}
+
+func migrations() {
+    c := sqlite.Open(":memory:")
+    steps := [sqlite.Migration{ Name: "start", Sql: "CREATE TABLE a (x INT); CREATE TABLE b (x INT);" }]
+    @"migrate: %1 %2", c.Migrate(steps), c.Migrate(steps)
+    steps.push(sqlite.Migration{ Name: "more", Sql: "CREATE TABLE c (x INT); CREATE TABLE a (x INT);" })
+    _, e1 := c.Migrate(steps)
+    @"broken: %e1.kind %e1.message, %1", c.Query("SELECT count(*) FROM sqlite_master WHERE name = 'c'", []).Rows[0][0].Int()
+    steps[1].Sql = "CREATE TABLE c (x INT)"
+    @"fixed: %1", c.Migrate(steps)
+    steps[0].Sql += " "
+    _, e2 := c.Migrate(steps)
+    @"changed: %e2.message"
+    _, e3 := c.Migrate([])
+    @"old program: %e3.message"
+    c.Close()
+}
+
+func busy(file: string) {
+    one := sqlite.Open(file)
+    two := sqlite.Open(file)
+    one.Exec("CREATE TABLE t (a INT)", [])
+    one.Begin()
+    one.Exec("INSERT INTO t VALUES (1)", [])
+    _, e := two.Tx(func() { })
+    @"busy: %e.kind"
+    one.Commit()
+    one.Close()
+    two.Close()
+}
+
+transactions()
+migrations()
+busy("busy.db")
