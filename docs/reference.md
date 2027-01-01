@@ -677,6 +677,8 @@ The kind of an error says what to do about it:
 | `migration` | the database and the steps do not agree |
 | `db` | anything else, such as a mistake in the SQL |
 
+The messages have names of tables and columns. Write your own for who uses the program.
+
 ## Tables from a type
 
 `db.TableOf(metaof(T))` describes a table from the annotations of a type, and the

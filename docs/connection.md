@@ -528,3 +528,5 @@ The kind of an error says what to do about it:
 | `busy` | another program is writing. `PRAGMA busy_timeout` says how long to wait before it |
 | `migration` | the database and the steps do not agree |
 | `db` | anything else, such as a mistake in the SQL |
+
+The messages have names of tables and columns. Write your own for who uses the program.

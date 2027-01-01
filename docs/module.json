@@ -160,7 +160,7 @@
         },
         {
           "title": "Errors",
-          "body": "The kind of an error says what to do about it:\n\n| Kind | Means |\n|---|---|\n| `conflict` | the value already exists, in a primary key or `UNIQUE` |\n| `constraint` | another rule refused it: `NOT NULL`, `CHECK`, a foreign key |\n| `busy` | another program is writing. `PRAGMA busy_timeout` says how long to wait before it |\n| `migration` | the database and the steps do not agree |\n| `db` | anything else, such as a mistake in the SQL |",
+          "body": "The kind of an error says what to do about it:\n\n| Kind | Means |\n|---|---|\n| `conflict` | the value already exists, in a primary key or `UNIQUE` |\n| `constraint` | another rule refused it: `NOT NULL`, `CHECK`, a foreign key |\n| `busy` | another program is writing. `PRAGMA busy_timeout` says how long to wait before it |\n| `migration` | the database and the steps do not agree |\n| `db` | anything else, such as a mistake in the SQL |\n\nThe messages have names of tables and columns. Write your own for who uses the program.",
           "symbols": []
         }
       ]
